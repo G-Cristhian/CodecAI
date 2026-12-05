@@ -1,5 +1,5 @@
 import { useEffect, useState } from "react";
-const THEME_KEY = "codecai-theme";
+import { THEME_KEY } from "./theme-key";
 export type Theme = "auto" | "light" | "dark";
 function readTheme(): Theme {
   try {
@@ -17,18 +17,6 @@ export function useTheme() {
       document.documentElement.removeAttribute("data-theme");
     else document.documentElement.setAttribute("data-theme", theme);
   }, [theme]);
-  useEffect(() => {
-    const sync = (e: StorageEvent) => {
-      if (e.key === THEME_KEY || e.key === null) setTheme(readTheme());
-    };
-    const local = () => setTheme(readTheme());
-    window.addEventListener("storage", sync);
-    window.addEventListener(THEME_KEY, local);
-    return () => {
-      window.removeEventListener("storage", sync);
-      window.removeEventListener(THEME_KEY, local);
-    };
-  }, []);
   return [
     theme,
     (value: Theme) => {
@@ -39,7 +27,6 @@ export function useTheme() {
         /* Keep this page's choice. */
       }
       setTheme(value);
-      window.dispatchEvent(new Event(THEME_KEY));
     },
   ] as const;
 }

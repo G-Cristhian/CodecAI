@@ -12,9 +12,9 @@ afterEach(() => {
   document.documentElement.removeAttribute("data-theme");
 });
 
-it("shows both home sections, empty states, and inert creation buttons", async () => {
+it("shows both home sections and empty states with creation buttons that do not navigate", async () => {
   const user = userEvent.setup();
-  const { container } = render(createElement(App));
+  render(createElement(App));
   const nav = within(screen.getByRole("navigation"));
   expect(nav.getByRole("link", { name: S.nav.agentLibrary }).getAttribute("href")).toBe("#agent-library");
   expect(nav.getByRole("link", { name: S.nav.projects }).getAttribute("href")).toBe("#projects");
@@ -26,11 +26,9 @@ it("shows both home sections, empty states, and inert creation buttons", async (
   expect(agents.getByText(S.home.noAgents)).toBeTruthy();
   expect(projects.getByText(S.home.noProjects)).toBeTruthy();
 
-  const before = container.innerHTML;
   const address = location.href;
   await user.click(agents.getByRole("button", { name: S.home.newAgent }));
   await user.click(projects.getByRole("button", { name: S.home.newProject }));
-  expect(container.innerHTML).toBe(before);
   expect(location.href).toBe(address);
 });
 

@@ -29,5 +29,5 @@ npm test
 npm run build
 ```
 
-Electron's main and sandboxed preload entries live in `src/`. The React renderer
+Electron's entry and desktop lifecycle live in `src/`. The React renderer
 lives in `ui/`, and all UI wording lives in `src/strings.ts`. Builds go to `dist/`.

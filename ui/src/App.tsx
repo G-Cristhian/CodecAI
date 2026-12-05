@@ -1,7 +1,15 @@
 import { BookOpen, Folder, Plus } from "lucide-react";
+import { ToggleGroup } from "radix-ui";
 import { S } from "../../src/strings";
 import { Button } from "./components/ui/button";
+import { Card } from "./components/ui/card";
 import { useTheme } from "./lib/theme";
+import { EmptyState } from "./shared";
+
+const sections = [
+  { id: "agent-library", label: S.nav.agentLibrary, icon: BookOpen, emptyText: S.home.noAgents, buttonText: S.home.newAgent },
+  { id: "projects", label: S.nav.projects, icon: Folder, emptyText: S.home.noProjects, buttonText: S.home.newProject },
+];
 
 export function App() {
   const [theme, setTheme] = useTheme();
@@ -13,59 +21,51 @@ export function App() {
       </header>
       <aside className="app-sidebar">
         <nav className="main-nav">
-          <Button asChild variant="ghost" size="sm">
-            <a href="#agent-library">
-              <BookOpen aria-hidden="true" />
-              <span>{S.nav.agentLibrary}</span>
-            </a>
-          </Button>
-          <Button asChild variant="ghost" size="sm">
-            <a href="#projects">
-              <Folder aria-hidden="true" />
-              <span>{S.nav.projects}</span>
-            </a>
-          </Button>
-        </nav>
-        <div className="theme-switch" role="group" aria-label={S.theme.label}>
-          {(["auto", "light", "dark"] as const).map((value) => (
-            <Button
-              key={value}
-              type="button"
-              variant="ghost"
-              size="sm"
-              aria-pressed={theme === value}
-              data-state={theme === value ? "on" : "off"}
-              onClick={() => setTheme(value)}
-            >
-              {S.theme[value]}
+          {sections.map(({ id, label, icon: Icon }) => (
+            <Button key={id} asChild variant="ghost" size="sm">
+              <a href={`#${id}`}>
+                <Icon aria-hidden="true" />
+                <span>{label}</span>
+              </a>
             </Button>
           ))}
-        </div>
+        </nav>
+        <ToggleGroup.Root
+          type="single"
+          value={theme}
+          onValueChange={(value) => {
+            if (value === "auto" || value === "light" || value === "dark") setTheme(value);
+          }}
+          className="theme-switch"
+          aria-label={S.theme.label}
+        >
+          {(["auto", "light", "dark"] as const).map((value) => (
+            <ToggleGroup.Item key={value} value={value}>
+              {S.theme[value]}
+            </ToggleGroup.Item>
+          ))}
+        </ToggleGroup.Root>
       </aside>
       <main className="page-content">
-        <section id="agent-library" className="panel" aria-labelledby="agent-library-title">
-          <h1 id="agent-library-title">{S.nav.agentLibrary}</h1>
-          <div className="empty-state">
-            <BookOpen aria-hidden="true" className="empty-icon" />
-            <p>{S.home.noAgents}</p>
-            {/* Creation buttons intentionally have no handlers in this shell. */}
-            <Button type="button">
-              <Plus aria-hidden="true" />
-              {S.home.newAgent}
-            </Button>
-          </div>
-        </section>
-        <section id="projects" className="panel" aria-labelledby="projects-title">
-          <h2 id="projects-title">{S.nav.projects}</h2>
-          <div className="empty-state">
-            <Folder aria-hidden="true" className="empty-icon" />
-            <p>{S.home.noProjects}</p>
-            <Button type="button">
-              <Plus aria-hidden="true" />
-              {S.home.newProject}
-            </Button>
-          </div>
-        </section>
+        {sections.map(({ id, label, icon: Icon, emptyText, buttonText }, index) => {
+          const Heading = index === 0 ? "h1" : "h2";
+          return (
+            <section key={id} id={id} aria-labelledby={`${id}-title`}>
+              <Card className="gap-0 p-5">
+                <Heading id={`${id}-title`}>{label}</Heading>
+                <EmptyState>
+                  <Icon aria-hidden="true" className="empty-icon" />
+                  <p>{emptyText}</p>
+                  {/* Creation buttons intentionally have no handlers in this shell. */}
+                  <Button type="button">
+                    <Plus aria-hidden="true" />
+                    {buttonText}
+                  </Button>
+                </EmptyState>
+              </Card>
+            </section>
+          );
+        })}
       </main>
     </div>
   );

@@ -230,12 +230,8 @@
   padding: 24px;
   align-self: start;
 }
-.panel {
+.page-content section {
   min-width: 0;
-  padding: 20px;
-  background: var(--card);
-  border: 1px solid var(--border);
-  border-radius: var(--radius);
   scroll-margin-top: calc(var(--topbar-h) + 24px);
 }
 .empty-state {
