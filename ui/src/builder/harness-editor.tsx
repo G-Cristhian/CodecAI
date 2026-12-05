@@ -5,7 +5,7 @@ import { Dialog, DialogClose, DialogContent, DialogDescription, DialogFooter, Di
 import { Textarea } from "../components/ui/textarea";
 import { HARNESS_BLOCKS, TEMPLATES, type TemplateId } from "../lib/agent-data";
 import type { Harness } from "../lib/agent";
-import { Field, Toggle } from "./controls";
+import { CheckRow, Field, Hint } from "../shared";
 
 interface HarnessEditorProps {
   harness: Harness;
@@ -23,7 +23,7 @@ export function HarnessEditor({ harness, onHarnessChange, raw, onRawChange, rawM
 
   return (
     <div className="form">
-      <p className="hint">{S.harness.hint}</p>
+      <Hint>{S.harness.hint}</Hint>
       <fieldset className="field">
         <legend>{S.harness.template}</legend>
         <div className="button-row">
@@ -37,25 +37,22 @@ export function HarnessEditor({ harness, onHarnessChange, raw, onRawChange, rawM
           ))}
         </div>
       </fieldset>
-      <Toggle label={S.harness.raw} checked={rawMode} onChange={(checked) => {
+      <CheckRow label={S.harness.raw} checked={rawMode} onCheckedChange={(checked) => {
         if (checked || !error) onRawModeChange(checked);
       }} />
       {rawMode ? (
-        <Field id="harness-raw" label={S.harness.rawLabel}>
-          <Textarea id="harness-raw" className="mono raw-config" rows={18} value={raw}
-            onChange={(event) => onRawChange(event.target.value)} aria-invalid={!!error}
-            aria-describedby={error ? "harness-raw-hint harness-raw-error" : "harness-raw-hint"} spellCheck={false} />
-          <p id="harness-raw-hint" className="hint">{S.harness.rawHint}</p>
-          {error && <p id="harness-raw-error" role="alert" className="error">{error}</p>}
+        <Field label={S.harness.rawLabel} hint={S.harness.rawHint} error={error}>
+          <Textarea className="mono raw-config" rows={18} value={raw}
+            onChange={(event) => onRawChange(event.target.value)} spellCheck={false} />
         </Field>
       ) : HARNESS_BLOCKS.map((key) => (
-        <Field key={key} id={`harness-${key}`} label={S.harness.blocks[key]}>
-          <Textarea id={`harness-${key}`} rows={3} value={harness[key]} placeholder={S.harness.placeholder}
+        <Field key={key} label={S.harness.blocks[key]}>
+          <Textarea rows={3} value={harness[key]} placeholder={S.harness.placeholder}
             onChange={(event) => onHarnessChange({ ...harness, [key]: event.target.value })} />
         </Field>
       ))}
       <Dialog open={pendingTemplate !== null} onOpenChange={(open) => { if (!open) setPendingTemplate(null); }}>
-        <DialogContent showCloseButton={false} className="confirm-dialog"
+        <DialogContent className="confirm-dialog"
           onCloseAutoFocus={(event) => { event.preventDefault(); templateTrigger.current?.focus(); }}>
           <DialogHeader>
             <DialogTitle>{S.harness.replaceTitle}</DialogTitle>

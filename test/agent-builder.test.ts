@@ -1,25 +1,26 @@
 // @vitest-environment jsdom
 import { createElement } from "react";
-import { cleanup, fireEvent, render, screen, within } from "@testing-library/react";
+import { cleanup, fireEvent, render, screen, within, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { afterEach, expect, it, vi } from "vitest";
 import { S } from "../src/strings";
 import { App } from "../ui/src/App";
-import { AGENT_STORE_KEY, listAgents } from "../ui/src/lib/agent-store";
+import { listAgents } from "../ui/src/lib/agent-store";
+import { AGENT_STORE_KEY } from "../ui/src/lib/storage-keys";
 import { HARNESS_BLOCKS, MEMORY_CATEGORIES } from "../ui/src/lib/agent-data";
 import { harnessToConfig } from "../ui/src/lib/harness-config";
 
-afterEach(() => { cleanup(); vi.restoreAllMocks(); vi.unstubAllGlobals(); localStorage.clear(); });
+afterEach(() => { cleanup(); vi.restoreAllMocks(); vi.unstubAllGlobals(); localStorage.clear(); history.replaceState(null, "", "#/"); });
 
 async function openBuilder() {
   const user = userEvent.setup();
   const view = render(createElement(App));
-  await user.click(screen.getByRole("button", { name: S.home.newAgent }));
+  await user.click(screen.getByRole("link", { name: S.home.newAgent }));
   return { user, ...view };
 }
 
 function section(name: keyof typeof S.builder.sections) {
-  return within(screen.getByRole("navigation", { name: S.builder.navigation })).getByRole("button", { name: S.builder.sections[name] });
+  return within(screen.getByRole("tablist", { name: S.builder.navigation })).getByRole("tab", { name: S.builder.sections[name] });
 }
 function textbox(name: string) { return screen.getByRole("textbox", { name }) as HTMLInputElement; }
 function select(name: string) { return screen.getByRole("combobox", { name }) as HTMLSelectElement; }
@@ -32,11 +33,11 @@ it("opens in the main panel and navigates all seven sections", async () => {
   expect(within(screen.getByRole("main")).getByRole("heading", { name: S.builder.title })).toBeTruthy();
   expect(screen.queryByRole("dialog")).toBeNull();
   expect(screen.queryByText(S.home.noAgents)).toBeNull();
-  expect(screen.getByRole("navigation", { name: S.builder.navigation }).querySelectorAll("button")).toHaveLength(7);
+  expect(screen.getByRole("tablist", { name: S.builder.navigation }).querySelectorAll("button")).toHaveLength(7);
   for (const key of Object.keys(S.builder.sections) as (keyof typeof S.builder.sections)[]) {
     await user.click(section(key));
     expect(screen.getByRole("heading", { name: S.builder.sections[key], level: 2 })).toBeTruthy();
-    expect(section(key).getAttribute("aria-current")).toBe("page");
+    expect(section(key).getAttribute("aria-selected")).toBe("true");
   }
 });
 
@@ -57,7 +58,7 @@ it("fills identity and resets the model when changing backends", async () => {
   await user.click(section("identity"));
   expect(textbox(S.identity.name).value).toBe("Ada");
   expect(textbox(S.identity.role).value).toBe("Code helper");
-  expect((screen.getByRole("radio", { name: S.identity.colors.violet }) as HTMLInputElement).checked).toBe(true);
+  expect(screen.getByRole("radio", { name: S.identity.colors.violet }).getAttribute("aria-checked")).toBe("true");
 });
 
 it("requires a name, jumps to Identity, and focuses the inline error field", async () => {
@@ -96,14 +97,14 @@ it("syncs the form and raw editor in both directions without losing whitespace",
   await user.click(section("harness"));
   const harness = { does: "Build tools.\n\n", always: "\nRun tests.  ", never: "Guess.", communicates: "Use examples." };
   for (const key of HARNESS_BLOCKS) fireEvent.change(textbox(S.harness.blocks[key]), { target: { value: harness[key] } });
-  await user.click(screen.getByRole("switch", { name: S.harness.raw }));
+  await user.click(screen.getByRole("checkbox", { name: S.harness.raw }));
   expect(textbox(S.harness.rawLabel).value).toBe(harnessToConfig(harness));
   const changed = { ...harness, does: "Review tools.\n\n" };
   fireEvent.change(textbox(S.harness.rawLabel), { target: { value: harnessToConfig(changed) } });
-  await user.click(screen.getByRole("switch", { name: S.harness.raw }));
+  await user.click(screen.getByRole("checkbox", { name: S.harness.raw }));
   for (const key of HARNESS_BLOCKS) expect(textbox(S.harness.blocks[key]).value).toBe(changed[key]);
   await user.type(textbox(S.harness.blocks.never), " Invent results.");
-  await user.click(screen.getByRole("switch", { name: S.harness.raw }));
+  await user.click(screen.getByRole("checkbox", { name: S.harness.raw }));
   expect(textbox(S.harness.rawLabel).value).toContain("Guess. Invent results.");
 });
 
@@ -112,12 +113,12 @@ it("keeps invalid raw text, blocks form switching and saving, and preserves the 
   await user.type(textbox(S.identity.name), "Ada");
   await user.click(section("harness"));
   await user.click(screen.getByRole("button", { name: S.harness.templates.coding }));
-  await user.click(screen.getByRole("switch", { name: S.harness.raw }));
+  await user.click(screen.getByRole("checkbox", { name: S.harness.raw }));
   const valid = textbox(S.harness.rawLabel).value;
   const invalid = valid.replace(`## ${S.harness.blocks.always}`, "## Renamed heading");
   fireEvent.change(textbox(S.harness.rawLabel), { target: { value: invalid } });
   expect(screen.getByRole("alert").textContent).toBe(S.harness.rawError);
-  await user.click(screen.getByRole("switch", { name: S.harness.raw }));
+  await user.click(screen.getByRole("checkbox", { name: S.harness.raw }));
   expect(textbox(S.harness.rawLabel).value).toBe(invalid);
   await user.click(section("preview"));
   await user.type(textbox(S.preview.prompt), "Hello.");
@@ -129,7 +130,7 @@ it("keeps invalid raw text, blocks form switching and saving, and preserves the 
   await user.click(screen.getByRole("button", { name: S.harness.keep }));
   expect(textbox(S.harness.rawLabel).value).toBe(invalid);
   fireEvent.change(textbox(S.harness.rawLabel), { target: { value: valid } });
-  await user.click(screen.getByRole("switch", { name: S.harness.raw }));
+  await user.click(screen.getByRole("checkbox", { name: S.harness.raw }));
   for (const key of HARNESS_BLOCKS) expect(textbox(S.harness.blocks[key]).value).toBe(S.harness.templateText.coding[key]);
 });
 
@@ -183,20 +184,23 @@ it("toggles all five memory categories, keeps seed context, and persists tool pe
   await user.type(textbox(S.identity.name), "Study helper");
   await user.click(section("memory"));
   for (const key of MEMORY_CATEGORIES) {
-    const toggle = screen.getByRole("switch", { name: S.memory.categories[key] }) as HTMLInputElement;
-    expect(toggle.checked).toBe(false);
+    const toggle = screen.getByRole("checkbox", { name: S.memory.categories[key] });
+    expect(toggle.getAttribute("aria-checked")).toBe("false");
     await user.click(toggle);
-    expect(toggle.checked).toBe(true);
+    expect(toggle.getAttribute("aria-checked")).toBe("true");
   }
-  await user.click(screen.getByRole("switch", { name: S.memory.categories.corrections }));
+  await user.click(screen.getByRole("checkbox", { name: S.memory.categories.corrections }));
   await user.type(textbox(S.memory.seed), "We are studying compilers.");
   await user.click(section("tools"));
   expect(select(S.tools.githubPermission).disabled).toBe(true);
-  expect(select(S.tools.terminalPermission).disabled).toBe(true);
-  for (const name of Object.values(S.tools.names)) await user.click(screen.getByRole("switch", { name }));
+  expect(select(S.tools.terminalPermission).value).toBe("none");
+  expect(select(S.tools.terminalPermission).disabled).toBe(false);
+  expect(screen.queryByRole("checkbox", { name: S.tools.names.terminal })).toBeNull();
+  for (const name of [S.tools.names.github, S.tools.names.canvas, S.tools.names.files, S.tools.names.web]) await user.click(screen.getByRole("checkbox", { name }));
   await user.selectOptions(select(S.tools.githubPermission), "write");
-  expect(select(S.tools.canvasPermission).options).toHaveLength(1);
-  expect(select(S.tools.canvasPermission).value).toBe("read");
+  const canvasRow = screen.getByRole("checkbox", { name: S.tools.names.canvas }).closest(".tool-row")!;
+  expect(within(canvasRow as HTMLElement).queryByRole("combobox")).toBeNull();
+  expect(within(canvasRow as HTMLElement).getByText(S.tools.permissions.read)).toBeTruthy();
   await user.type(textbox(S.tools.directory), "/home/student/project");
   await user.selectOptions(select(S.tools.terminalPermission), "allowed");
   await user.type(textbox(S.tools.allowedCommands), "npm test\nnpm run build");
@@ -205,18 +209,15 @@ it("toggles all five memory categories, keeps seed context, and persists tool pe
   await user.selectOptions(select(S.tools.terminalPermission), "none");
   await user.selectOptions(select(S.tools.terminalPermission), "allowed");
   expect(textbox(S.tools.allowedCommands).value).toBe("npm test\nnpm run build");
-  await user.click(screen.getByRole("switch", { name: S.tools.names.terminal }));
-  expect(textbox(S.tools.allowedCommands).disabled).toBe(true);
-  await user.click(screen.getByRole("switch", { name: S.tools.names.terminal }));
   await user.click(section("memory"));
   expect(textbox(S.memory.seed).value).toBe("We are studying compilers.");
   await user.click(screen.getByRole("button", { name: S.builder.save }));
   const saved = listAgents()[0];
   expect(saved.memory).toEqual({ categories: { decisions: true, corrections: false, preferences: true, domain: true, history: true }, seed: "We are studying compilers." });
   expect(saved.tools).toEqual({
-    github: { enabled: true, permission: "write" }, canvas: { enabled: true, permission: "read" },
+    github: { enabled: true, permission: "write" }, canvas: { enabled: true },
     files: { enabled: true, directory: "/home/student/project" }, web: { enabled: true },
-    terminal: { enabled: true, permission: "allowed", allowedCommands: "npm test\nnpm run build" },
+    terminal: { permission: "allowed", allowedCommands: "npm test\nnpm run build" },
   });
 });
 
@@ -233,6 +234,10 @@ it("simulates a response containing the prompt and the current harness without a
   expect(response.textContent).toContain("Explain parsing.");
   expect(response.textContent).toContain(harnessToConfig(S.harness.templateText.study));
   expect(fetch).not.toHaveBeenCalled();
+  await user.click(section("identity"));
+  await user.click(section("preview"));
+  expect(textbox(S.preview.prompt).value).toBe("Explain parsing.");
+  expect(screen.getByRole("status", { name: S.preview.response }).textContent).toBe(response.textContent);
 });
 
 it("saves a card with name, role, and backend, hides the home empty state, and reloads from storage", async () => {
@@ -262,7 +267,7 @@ it("saves a card with name, role, and backend, hides the home empty state, and r
   render(createElement(App));
   checkCard();
   expect(screen.queryByText(S.home.noAgents)).toBeNull();
-  await user.click(screen.getByRole("button", { name: S.home.newAgent }));
+  await user.click(screen.getByRole("link", { name: S.home.newAgent }));
   await user.type(textbox(S.identity.name), "Second agent");
   await user.click(screen.getByRole("button", { name: S.builder.save }));
   expect(listAgents().map((agent) => agent.identity.name)).toEqual(["Ada", "Second agent"]);
@@ -276,7 +281,7 @@ it("cancels without saving and opens a fresh draft next time", async () => {
   await user.click(screen.getByRole("button", { name: S.builder.cancel }));
   expect(screen.getByText(S.home.noAgents)).toBeTruthy();
   expect(localStorage.getItem(AGENT_STORE_KEY)).toBeNull();
-  await user.click(screen.getByRole("button", { name: S.home.newAgent }));
+  await user.click(screen.getByRole("link", { name: S.home.newAgent }));
   expect(textbox(S.identity.name).value).toBe("");
   await user.click(section("harness"));
   expect(textbox(S.harness.blocks.does).value).toBe("");
@@ -298,4 +303,115 @@ it("opens home with an empty library when saved agents are corrupt", () => {
   localStorage.setItem(AGENT_STORE_KEY, '[{"id":"incomplete"}]');
   render(createElement(App));
   expect(screen.getByText(S.home.noAgents)).toBeTruthy();
+});
+
+it("focuses Name on opening, then leaves focus on section tabs during navigation", async () => {
+  const { user } = await openBuilder();
+  expect(document.activeElement).toBe(textbox(S.identity.name));
+  await user.click(section("backend"));
+  await user.click(section("identity"));
+  expect(document.activeElement).toBe(section("identity"));
+  await user.keyboard("{ArrowDown}");
+  expect(document.activeElement).toBe(section("backend"));
+  expect(section("backend").getAttribute("aria-selected")).toBe("true");
+});
+
+it("blocks saving with an empty enabled directory and focuses the field in Tools", async () => {
+  const { user } = await openBuilder();
+  await user.type(textbox(S.identity.name), "Ada");
+  await user.click(section("tools"));
+  await user.click(screen.getByRole("checkbox", { name: S.tools.names.files }));
+  await user.type(textbox(S.tools.directory), "   ");
+  await user.click(section("memory"));
+  await user.click(screen.getByRole("button", { name: S.builder.save }));
+  expect(section("tools").getAttribute("aria-selected")).toBe("true");
+  expect(screen.getByRole("alert").textContent).toBe(S.tools.directoryError);
+  expect(document.activeElement).toBe(textbox(S.tools.directory));
+  expect(textbox(S.tools.directory).getAttribute("aria-invalid")).toBe("true");
+  expect(listAgents()).toEqual([]);
+  await user.type(textbox(S.tools.directory), "/tmp/project");
+  expect(screen.queryByRole("alert")).toBeNull();
+  await user.clear(textbox(S.tools.directory));
+  expect(screen.getByRole("alert").textContent).toBe(S.tools.directoryError);
+  await user.click(screen.getByRole("checkbox", { name: S.tools.names.files }));
+  expect(screen.queryByRole("alert")).toBeNull();
+  await user.click(screen.getByRole("button", { name: S.builder.save }));
+  expect(listAgents()[0].tools.files.enabled).toBe(false);
+  expect(listAgents()[0].tools.terminal).toEqual({ permission: "none", allowedCommands: "" });
+});
+
+it("shows and logs a generic error for failures outside storage writes", async () => {
+  const { user } = await openBuilder();
+  await user.type(textbox(S.identity.name), "Ada");
+  const error = new Error("UUID failed");
+  const uuid = vi.spyOn(crypto, "randomUUID").mockImplementation(() => { throw error; });
+  const log = vi.spyOn(console, "error").mockImplementation(() => {});
+  await user.click(screen.getByRole("button", { name: S.builder.save }));
+  expect(screen.getByRole("alert").textContent).toBe(S.common.error);
+  expect(log).toHaveBeenCalledWith(error);
+  expect(textbox(S.identity.name).value).toBe("Ada");
+  expect(listAgents()).toEqual([]);
+  uuid.mockRestore();
+  await user.click(screen.getByRole("button", { name: S.builder.save }));
+  expect(listAgents()).toHaveLength(1);
+});
+
+it.each([S.nav.agentLibrary, S.nav.projects])("confirms before a changed draft leaves for %s", async (destination) => {
+  const { user } = await openBuilder();
+  await user.type(textbox(S.identity.name), "Unsaved");
+  const link = within(screen.getByRole("navigation")).getByRole("link", { name: destination });
+  await user.click(link);
+  const dialog = await screen.findByRole("dialog", { name: S.builder.leaveTitle });
+  expect(within(dialog).getByRole("button", { name: S.common.close })).toBeTruthy();
+  await user.click(within(dialog).getByRole("button", { name: S.builder.stay }));
+  expect(textbox(S.identity.name).value).toBe("Unsaved");
+  await waitFor(() => expect(location.hash).toBe("#/agents/new"));
+  await user.click(link);
+  await screen.findByRole("dialog", { name: S.builder.leaveTitle });
+  await user.click(screen.getByRole("button", { name: S.builder.discard }));
+  expect(screen.queryByRole("heading", { name: S.builder.title })).toBeNull();
+  expect(within(screen.getByRole("main")).getByRole("heading", { name: destination })).toBeTruthy();
+  expect(listAgents()).toEqual([]);
+});
+
+it("guards browser Back, restores a declined draft, and follows Back after confirmation", async () => {
+  const { user } = await openBuilder();
+  await user.type(textbox(S.identity.name), "Unsaved");
+  history.back();
+  await screen.findByRole("dialog", { name: S.builder.leaveTitle });
+  await user.keyboard("{Escape}");
+  await waitFor(() => expect(location.hash).toBe("#/agents/new"));
+  expect(textbox(S.identity.name).value).toBe("Unsaved");
+  history.back();
+  await screen.findByRole("dialog", { name: S.builder.leaveTitle });
+  await user.click(screen.getByRole("button", { name: S.builder.discard }));
+  expect(screen.getByText(S.home.noAgents)).toBeTruthy();
+  history.forward();
+  await screen.findByRole("heading", { name: S.builder.title });
+  expect(textbox(S.identity.name).value).toBe("");
+});
+
+it("guards direct hash changes containing invalid raw edits", async () => {
+  const { user } = await openBuilder();
+  await user.click(section("harness"));
+  await user.click(screen.getByRole("checkbox", { name: S.harness.raw }));
+  fireEvent.change(textbox(S.harness.rawLabel), { target: { value: "Unfinished instructions" } });
+  location.hash = "#/unknown-route";
+  await screen.findByRole("dialog", { name: S.builder.leaveTitle });
+  await user.click(screen.getByRole("button", { name: S.common.close }));
+  expect(textbox(S.harness.rawLabel).value).toBe("Unfinished instructions");
+  await waitFor(() => expect(location.hash).toBe("#/agents/new"));
+  await user.click(screen.getByRole("button", { name: S.builder.cancel }));
+  expect(screen.queryByRole("dialog")).toBeNull();
+  expect(location.hash).toBe("#/");
+  expect(listAgents()).toEqual([]);
+});
+
+it("allows Back without confirmation after a draft is restored to its initial values", async () => {
+  const { user } = await openBuilder();
+  await user.type(textbox(S.identity.name), "Removed");
+  await user.clear(textbox(S.identity.name));
+  history.back();
+  await screen.findByText(S.home.noAgents);
+  expect(screen.queryByRole("dialog")).toBeNull();
 });

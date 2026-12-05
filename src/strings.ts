@@ -4,6 +4,7 @@ export const S = {
     name: "CodecAI",
     openFailed: "CodecAI could not open. Close the app and try again.",
   },
+  common: { close: "Close", error: "Something went wrong. Try again." },
   nav: { agentLibrary: "Agent Library", projects: "Projects" },
   home: {
     noAgents: "You have not created any agents yet.",
@@ -20,6 +21,10 @@ export const S = {
     save: "Save Agent",
     cancel: "Cancel",
     saveError: "Your agent could not be saved. Check that local storage is available and try again.",
+    leaveTitle: "Discard this agent draft?",
+    leaveDescription: "Your changes have not been saved. Leaving the builder will discard them.",
+    stay: "Keep editing",
+    discard: "Discard draft",
     sections: { identity: "Identity", backend: "Backend", harness: "Harness", skills: "Skills", memory: "Memory", tools: "Tools", preview: "Preview" },
   },
   identity: {
@@ -49,8 +54,8 @@ export const S = {
     placeholder: "Write instructions for this block.",
     raw: "Raw config",
     rawLabel: "Harness Markdown",
-    rawHint: "Keep each of the four headings exactly once. Escape any other line starting with ## using a backslash.",
-    rawError: "The config needs all four original headings exactly once, with no extra level-two headings. Restore the headings or choose a template.",
+    rawHint: "Keep each of the four exact heading lines once, with only blank text before the first. In a block, prefix an exact heading line with a backslash. Add one extra backslash if that line already starts with backslashes. Other lines stay literal.",
+    rawError: "Include each of the four exact heading lines once, with only blank text before the first. Add missing headings, remove duplicates, or choose a template.",
     template: "Starter template",
     templates: { blank: "Blank", coding: "Coding Agent", study: "Study Assistant" },
     templateText: {
@@ -94,8 +99,9 @@ export const S = {
   tools: {
     hint: "Choose which tools your agent may use. These permissions are saved, but tools do not run yet.",
     names: { github: "GitHub", canvas: "Canvas", files: "File system", web: "Web search", terminal: "Terminal commands" },
-    githubPermission: "GitHub permission", canvasPermission: "Canvas permission", terminalPermission: "Terminal permission",
+    githubPermission: "GitHub permission", terminalPermission: "Terminal permission",
     permissions: { read: "Read-only", write: "Read-write", allowed: "Allowed list", full: "Full", none: "None" },
+    directoryError: "Enter a directory path or turn off file system access before saving.",
     directory: "Directory path", directoryPlaceholder: "Enter a directory path.",
     allowedCommands: "Allowed commands", commandsPlaceholder: "Enter one command per line.",
   },

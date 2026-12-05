@@ -12,10 +12,10 @@ export interface Agent {
   memory: { categories: Record<MemoryCategory, boolean>; seed: string };
   tools: {
     github: { enabled: boolean; permission: "read" | "write" };
-    canvas: { enabled: boolean; permission: "read" };
+    canvas: { enabled: boolean };
     files: { enabled: boolean; directory: string };
     web: { enabled: boolean };
-    terminal: { enabled: boolean; permission: "allowed" | "full" | "none"; allowedCommands: string };
+    terminal: { permission: "allowed" | "full" | "none"; allowedCommands: string };
   };
   createdAt: string;
 }
@@ -31,10 +31,10 @@ export function createAgentDraft(): AgentDraft {
     memory: { categories: { decisions: false, corrections: false, preferences: false, domain: false, history: false }, seed: "" },
     tools: {
       github: { enabled: false, permission: "read" },
-      canvas: { enabled: false, permission: "read" },
+      canvas: { enabled: false },
       files: { enabled: false, directory: "" },
       web: { enabled: false },
-      terminal: { enabled: false, permission: "none", allowedCommands: "" },
+      terminal: { permission: "none", allowedCommands: "" },
     },
   };
 }

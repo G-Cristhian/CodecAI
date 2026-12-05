@@ -2,34 +2,40 @@ import { S } from "../../../src/strings";
 import { HARNESS_BLOCKS } from "./agent-data";
 import type { Harness } from "./agent";
 
-// Escape structural headings and backslashes so plain-text blocks round-trip.
+const headingKey = (line: string) => HARNESS_BLOCKS.find((key) => line === `## ${S.harness.blocks[key]}`);
+
+function mapLines(text: string, transform: (line: string) => string): string {
+  return text.split(/(\r?\n)/).map((line, index) => index % 2 ? line : transform(line)).join("");
+}
+
 export function harnessToConfig(harness: Harness): string {
-  return HARNESS_BLOCKS.map((key) =>
-    `## ${S.harness.blocks[key]}\n${harness[key].replace(/^(\\|##)/gm, "\\$1")}`,
-  ).join("\n\n");
+  return HARNESS_BLOCKS.map((key) => {
+    const body = mapLines(harness[key], (line) => headingKey(line.replace(/^\\+/, "")) ? `\\${line}` : line);
+    return `## ${S.harness.blocks[key]}\n${body}`;
+  }).join("\n\n");
 }
 
 export type ConfigResult = { ok: true; harness: Harness } | { ok: false; error: string };
 
 export function configToHarness(config: string): ConfigResult {
-  const headings = [...config.matchAll(/^##[^\n]*(?:\n|$)/gm)];
+  const headings = [...config.matchAll(/^## [^\r\n]*(?:\r?\n|$)/gm)]
+    .filter((match) => headingKey(match[0].replace(/\r?\n$/, "")));
   const invalid: ConfigResult = { ok: false, error: S.harness.rawError };
-  if (headings.length !== HARNESS_BLOCKS.length || headings[0].index !== 0) return invalid;
+  if (headings.length !== HARNESS_BLOCKS.length || config.slice(0, headings[0].index).trim()) return invalid;
 
   const harness: Partial<Harness> = {};
   for (const [index, heading] of headings.entries()) {
-    const title = heading[0].replace(/\r?\n$/, "");
-    const key = HARNESS_BLOCKS.find((key) => title === `## ${S.harness.blocks[key]}`);
-    if (!key || key in harness) return invalid;
+    const key = headingKey(heading[0].replace(/\r?\n$/, ""))!;
+    if (key in harness) return invalid;
     const next = headings[index + 1];
     let body = config.slice(heading.index + heading[0].length, next?.index);
-    // Two line endings separate generated blocks; all other whitespace belongs to the body.
+    // Generated blocks use two separator line endings; preserve other whitespace.
     if (next) {
       const newline = heading[0].endsWith("\r\n") ? "\r\n" : "\n";
       if (body.endsWith(newline + newline)) body = body.slice(0, -2 * newline.length);
       else if (body.endsWith(newline)) body = body.slice(0, -newline.length);
     }
-    harness[key] = body.replace(/^\\(?=\\|##)/gm, "");
+    harness[key] = mapLines(body, (line) => line.startsWith("\\") && headingKey(line.replace(/^\\+/, "")) ? line.slice(1) : line);
   }
   return { ok: true, harness: harness as Harness };
 }

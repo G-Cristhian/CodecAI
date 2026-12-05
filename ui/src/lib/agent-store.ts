@@ -1,53 +1,84 @@
 import { S } from "../../../src/strings";
-import { AGENT_COLORS, BACKENDS, HARNESS_BLOCKS, MEMORY_CATEGORIES, SKILLS, type BackendId } from "./agent-data";
-import type { Agent } from "./agent";
+import { AGENT_COLORS, BACKENDS, SKILLS, type BackendId } from "./agent-data";
+import { createAgentDraft, type Agent } from "./agent";
+import { AGENT_STORE_KEY } from "./storage-keys";
 
-export const AGENT_STORE_KEY = "codecai.agents";
+function record(value: unknown): Record<string, unknown> {
+  return value !== null && typeof value === "object" && !Array.isArray(value) ? value as Record<string, unknown> : {};
+}
+function choice<T extends string>(value: unknown, values: readonly T[], fallback: T): T {
+  return values.includes(value as T) ? value as T : fallback;
+}
+function fields<T extends Record<string, string | boolean>>(value: unknown, defaults: T): T {
+  const saved = record(value);
+  const result = { ...defaults };
+  for (const key in defaults) {
+    if (typeof saved[key] === typeof defaults[key]) result[key] = saved[key] as T[typeof key];
+  }
+  return result;
+}
 
-const record = (value: unknown): value is Record<string, unknown> =>
-  value !== null && typeof value === "object" && !Array.isArray(value);
-const string = (value: unknown): value is string => typeof value === "string";
-const oneOf = (value: unknown, values: readonly string[]) => string(value) && values.includes(value);
+function recoverAgent(value: unknown): Agent | null {
+  const saved = record(value);
+  const identity = record(saved.identity);
+  if (typeof saved.id !== "string" || !saved.id.trim() || typeof identity.name !== "string" || !identity.name.trim()) return null;
+  const draft = createAgentDraft();
+  const backend = record(saved.backend);
+  const backendId = choice(backend.id, Object.keys(BACKENDS) as BackendId[], draft.backend.id);
+  const models = BACKENDS[backendId].models;
+  const memory = record(saved.memory);
+  const tools = record(saved.tools);
+  const github = record(tools.github);
+  const terminal = record(tools.terminal);
+  return {
+    ...draft,
+    id: saved.id,
+    createdAt: typeof saved.createdAt === "string" && Number.isFinite(Date.parse(saved.createdAt)) ? saved.createdAt : new Date(0).toISOString(),
+    identity: { ...fields(identity, draft.identity), color: choice(identity.color, AGENT_COLORS, draft.identity.color) },
+    backend: { id: backendId, model: models.find((model) => model.id === backend.model)?.id ?? models[0].id },
+    harness: fields(saved.harness, draft.harness),
+    skills: Array.isArray(saved.skills) ? [...new Set(saved.skills.filter((id): id is Agent["skills"][number] => SKILLS.includes(id)))] : draft.skills,
+    memory: { categories: fields(memory.categories, draft.memory.categories), seed: fields(memory, { seed: draft.memory.seed }).seed },
+    tools: {
+      github: { ...fields(github, draft.tools.github), permission: choice(github.permission, ["read", "write"], draft.tools.github.permission) },
+      canvas: fields(tools.canvas, draft.tools.canvas),
+      files: fields(tools.files, draft.tools.files),
+      web: fields(tools.web, draft.tools.web),
+      terminal: {
+        ...fields(terminal, draft.tools.terminal),
+        // Previously disabled terminals remain off when reading the old shape.
+        permission: terminal.enabled === false ? "none" : choice(terminal.permission, ["none", "allowed", "full"], draft.tools.terminal.permission),
+      },
+    },
+  };
+}
 
-function isAgent(value: unknown): value is Agent {
-  if (!record(value)) return false;
-  const { id, identity, backend, harness, skills, memory, tools, createdAt } = value;
-  if (!string(id) || !id.trim() || !string(createdAt) || !Number.isFinite(Date.parse(createdAt))) return false;
-  if (!record(identity) || !string(identity.name) || !identity.name.trim() || !string(identity.role) || !oneOf(identity.color, AGENT_COLORS)) return false;
-  if (!record(backend) || !oneOf(backend.id, Object.keys(BACKENDS))) return false;
-  if (!BACKENDS[backend.id as BackendId].models.some((model) => model.id === backend.model)) return false;
-  if (!record(harness) || !HARNESS_BLOCKS.every((key) => string(harness[key]))) return false;
-  if (!Array.isArray(skills) || !skills.every((id) => oneOf(id, SKILLS)) || new Set(skills).size !== skills.length) return false;
-  if (!record(memory) || !record(memory.categories) || !string(memory.seed)) return false;
-  const categories = memory.categories;
-  if (!MEMORY_CATEGORIES.every((key) => typeof categories[key] === "boolean")) return false;
-  if (!record(tools)) return false;
-  const { github, canvas, files, web, terminal } = tools;
-  if (![github, canvas, files, web, terminal].every((tool) => record(tool) && typeof tool.enabled === "boolean")) return false;
-  return record(github) && oneOf(github.permission, ["read", "write"])
-    && record(canvas) && canvas.permission === "read"
-    && record(files) && string(files.directory)
-    && record(terminal) && oneOf(terminal.permission, ["allowed", "full", "none"]) && string(terminal.allowedCommands);
+function readAgents(): Agent[] {
+  // A failed read must stop a save, since the existing library is unknown.
+  const raw = localStorage.getItem(AGENT_STORE_KEY);
+  let value: unknown;
+  try { value = JSON.parse(raw ?? "[]"); } catch { return []; }
+  return Array.isArray(value) ? value.map(recoverAgent).filter((agent) => agent !== null) : [];
 }
 
 export function listAgents(): Agent[] {
-  try {
-    const value: unknown = JSON.parse(localStorage.getItem(AGENT_STORE_KEY) ?? "[]");
-    if (!Array.isArray(value) || !value.every(isAgent)) return [];
-    if (new Set(value.map((agent) => agent.id)).size !== value.length) return [];
-    return value;
-  } catch {
-    return [];
+  try { return readAgents(); } catch { return []; }
+}
+
+export class StorageWriteError extends Error {
+  constructor(cause: unknown) {
+    super(S.builder.saveError, { cause });
+    this.name = "StorageWriteError";
   }
 }
 
 export function saveAgent(agent: Agent): Agent[] {
-  if (!isAgent(agent)) throw new Error(S.builder.saveError);
-  const agents = listAgents();
+  if (!recoverAgent(agent)) throw new Error(S.common.error);
+  const agents = readAgents();
   const index = agents.findIndex((saved) => saved.id === agent.id);
   if (index < 0) agents.push(agent);
   else agents[index] = agent;
-  // Let callers keep the draft open and show an error if storage cannot accept the write.
-  localStorage.setItem(AGENT_STORE_KEY, JSON.stringify(agents));
+  const serialized = JSON.stringify(agents);
+  try { localStorage.setItem(AGENT_STORE_KEY, serialized); } catch (error) { throw new StorageWriteError(error); }
   return agents;
 }

@@ -1,5 +1,5 @@
 import { useEffect, useState } from "react";
-import { THEME_KEY } from "./theme-key";
+import { THEME_KEY } from "./storage-keys";
 export type Theme = "auto" | "light" | "dark";
 function readTheme(): Theme {
   try {

@@ -1,6 +1,7 @@
 import type { DragEvent } from "react";
 import { ArrowDown, ArrowUp, GripVertical, Plus, X } from "lucide-react";
 import { S } from "../../../src/strings";
+import { Hint } from "../shared";
 import { Button } from "../components/ui/button";
 import { SKILLS, type SkillId } from "../lib/agent-data";
 
@@ -15,13 +16,16 @@ export function SkillsEditor({ skills, onChange }: { skills: SkillId[]; onChange
     next.splice(index, 0, id);
     onChange(next);
   }
+  function remove(id: SkillId) {
+    onChange(skills.filter((skill) => skill !== id));
+  }
   function drop(event: DragEvent, attached: boolean, before?: SkillId) {
     event.preventDefault();
     event.stopPropagation();
     const id = event.dataTransfer.getData(SKILL_DRAG_TYPE);
     if (!SKILLS.some((skill) => skill === id)) return;
     if (attached) add(id as SkillId, before);
-    else onChange(skills.filter((skill) => skill !== id));
+    else remove(id as SkillId);
   }
   function move(id: SkillId, offset: number) {
     const next = [...skills];
@@ -38,9 +42,9 @@ export function SkillsEditor({ skills, onChange }: { skills: SkillId[]; onChange
         <GripVertical aria-hidden="true" className="drag-grip" />
         <div className="skill-body">
           <strong>{S.skills.names[id]}</strong>
-          <p className="hint">{S.skills.descriptions[id]}</p>
+          <Hint>{S.skills.descriptions[id]}</Hint>
           <div className="button-row">
-            <Button type="button" variant="outline" size="sm" onClick={() => attached ? onChange(skills.filter((skill) => skill !== id)) : add(id)}>
+            <Button type="button" variant="outline" size="sm" onClick={() => attached ? remove(id) : add(id)}>
               {attached ? <X aria-hidden="true" /> : <Plus aria-hidden="true" />}
               {attached ? S.skills.remove : S.skills.add}
             </Button>
@@ -55,16 +59,16 @@ export function SkillsEditor({ skills, onChange }: { skills: SkillId[]; onChange
   }
   return (
     <div className="form">
-      <p className="hint">{S.skills.hint}</p>
-      <p className="hint">{S.skills.orderHint}</p>
+      <Hint>{S.skills.hint}</Hint>
+      <Hint>{S.skills.orderHint}</Hint>
       <div className="skills-columns">
         <section className="skill-column" aria-labelledby="available-skills" onDragOver={(event) => event.preventDefault()} onDrop={(event) => drop(event, false)}>
           <h3 id="available-skills">{S.skills.available}</h3>
-          {available.length ? <ul className="skill-list">{available.map((id, index) => skillRow(id, false, index))}</ul> : <p className="hint">{S.skills.allAdded}</p>}
+          {available.length ? <ul className="skill-list">{available.map((id, index) => skillRow(id, false, index))}</ul> : <Hint>{S.skills.allAdded}</Hint>}
         </section>
         <section className="skill-column" aria-labelledby="attached-skills" onDragOver={(event) => event.preventDefault()} onDrop={(event) => drop(event, true)}>
           <h3 id="attached-skills">{S.skills.attached}</h3>
-          {skills.length ? <ol className="skill-list">{skills.map((id, index) => skillRow(id, true, index))}</ol> : <p className="hint">{S.skills.empty}</p>}
+          {skills.length ? <ol className="skill-list">{skills.map((id, index) => skillRow(id, true, index))}</ol> : <Hint>{S.skills.empty}</Hint>}
         </section>
       </div>
     </div>

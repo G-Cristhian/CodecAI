@@ -1,4 +1,4 @@
-// Run before first paint. Tests keep this key aligned with theme-key.ts.
+// Run before first paint. Tests keep this key aligned with storage-keys.ts.
 (() => {
   const root = document.documentElement;
   root.setAttribute("data-theme", "light");
