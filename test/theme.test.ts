@@ -7,7 +7,7 @@ import userEvent from "@testing-library/user-event";
 import { afterEach, expect, it, vi } from "vitest";
 import { S } from "../src/strings.js";
 import { App } from "../ui/src/App";
-import { THEME_KEY } from "../ui/src/lib/theme-key";
+import { THEME_KEY } from "../ui/src/lib/storage-keys";
 
 const html = readFileSync(join(import.meta.dirname, "../ui/index.html"), "utf8");
 const boot = readFileSync(join(import.meta.dirname, "../ui/public/theme-boot.js"), "utf8");
