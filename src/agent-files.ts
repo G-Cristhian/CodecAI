@@ -223,7 +223,8 @@ export class AgentFileStore {
       if (hadKey) {
         try { await this.keychain.delete(id); } catch { /* The agent is already hidden. */ }
       }
-      await this.remove(temporary);
+      // The agent is already gone from the library; initialize() removes leftovers on the next start.
+      try { await this.remove(temporary); } catch { /* Best effort. */ }
     });
   }
 }

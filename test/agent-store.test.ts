@@ -334,7 +334,7 @@ it("hides a deleted agent even when removal fails and cleans leftover folders at
   const kept = await store.save(draft("Kept"));
   const remove = vi.spyOn(fs, "rm").mockRejectedValueOnce(new Error("private path"));
   const { invoke } = ipcFixture(store);
-  expect(await invoke("agents:delete", saved.id)).toEqual({ ok: false, code: "storage" });
+  expect(await invoke("agents:delete", saved.id)).toEqual({ ok: true, value: undefined });
   expect(await store.list()).toEqual([kept]);
   expect(keychain.delete).toHaveBeenCalledExactlyOnceWith(saved.id);
   expect(await keychain.get(saved.id)).toBeUndefined();
