@@ -2,7 +2,7 @@ import type { ReactNode, Ref } from "react";
 import { S } from "../../../src/strings";
 import { Input } from "../components/ui/input";
 import { Textarea } from "../components/ui/textarea";
-import type { Agent } from "../lib/agent";
+import type { Agent } from "../../../src/agents/agent.js";
 import { CheckRow, Field, Hint, NativeSelect } from "../shared";
 
 function ToolRow({ children }: { children: ReactNode }) {

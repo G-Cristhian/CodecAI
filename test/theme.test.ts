@@ -4,10 +4,14 @@ import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import { cleanup, render, screen } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
-import { afterEach, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import { S } from "../src/strings.js";
 import { App } from "../ui/src/App";
+import { installFakeBridge } from "./fake-bridge.js";
+
 import { THEME_KEY } from "../ui/src/lib/storage-keys";
+
+beforeEach(() => { installFakeBridge(); });
 
 const html = readFileSync(join(import.meta.dirname, "../ui/index.html"), "utf8");
 const boot = readFileSync(join(import.meta.dirname, "../ui/public/theme-boot.js"), "utf8");

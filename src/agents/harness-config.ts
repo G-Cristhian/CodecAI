@@ -1,6 +1,6 @@
-import { S } from "../../../src/strings";
-import { HARNESS_BLOCKS } from "./agent-data";
-import type { Harness } from "./agent";
+import { S } from "../strings.js";
+import { HARNESS_BLOCKS } from "./agent-data.js";
+import type { Harness } from "./agent.js";
 
 const headingKey = (line: string) => HARNESS_BLOCKS.find((key) => line === `## ${S.harness.blocks[key]}`);
 

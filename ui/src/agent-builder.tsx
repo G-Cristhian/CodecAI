@@ -11,10 +11,10 @@ import { CheckRow, Field, Hint, NativeSelect } from "./shared";
 import { HarnessEditor } from "./builder/harness-editor";
 import { SkillsEditor } from "./builder/skills-editor";
 import { ToolsEditor } from "./builder/tools-editor";
-import { AGENT_COLORS, BACKENDS, MEMORY_CATEGORIES, type BackendId } from "./lib/agent-data";
-import { createAgentDraft, type Agent, type AgentDraft, type Harness } from "./lib/agent";
-import { configToHarness, harnessToConfig } from "./lib/harness-config";
-import { StorageWriteError } from "./lib/agent-store";
+import { AGENT_COLORS, BACKENDS, MEMORY_CATEGORIES, type BackendId } from "../../src/agents/agent-data.js";
+import { createAgentDraft, type AgentDraft, type Harness } from "../../src/agents/agent.js";
+import { configToHarness, harnessToConfig } from "../../src/agents/harness-config.js";
+import { AgentStorageError } from "./lib/agent-store";
 
 const SECTIONS = [
   { id: "identity", icon: User }, { id: "backend", icon: Plug },
@@ -22,13 +22,22 @@ const SECTIONS = [
   { id: "memory", icon: Brain }, { id: "tools", icon: Wrench }, { id: "preview", icon: FlaskConical },
 ] as const;
 
-export function AgentBuilder({ onSave, onCancel, onDirtyChange }: {
-  onSave: (agent: Agent) => void;
+export function AgentBuilder({ onSave, onSaved, onCancel, onDirtyChange }: {
+  onSave: (agent: AgentDraft, apiKey?: string) => Promise<void>;
+  onSaved: () => void;
   onCancel: () => void;
   onDirtyChange: (dirty: boolean) => void;
 }) {
   const [initialDraft] = useState(createAgentDraft);
   const [draft, setDraft] = useState(initialDraft);
+  const [apiKey, setApiKey] = useState("");
+  const [saving, setSaving] = useState(false);
+  const savePending = useRef(false);
+  const mounted = useRef(true);
+  useEffect(() => {
+    mounted.current = true;
+    return () => { mounted.current = false; };
+  }, []);
   const initialRaw = useMemo(() => harnessToConfig(initialDraft.harness), [initialDraft]);
   const [section, setSection] = useState("identity");
   const [rawOverride, setRawOverride] = useState<string | null>(null);
@@ -58,8 +67,8 @@ export function AgentBuilder({ onSave, onCancel, onDirtyChange }: {
 
   useEffect(() => {
     onDirtyChange(JSON.stringify(draft) !== JSON.stringify(initialDraft)
-      || (rawOverride !== null && rawOverride !== initialRaw));
-  }, [draft, initialDraft, initialRaw, rawOverride, onDirtyChange]);
+      || apiKey.length > 0 || (rawOverride !== null && rawOverride !== initialRaw));
+  }, [draft, initialDraft, initialRaw, rawOverride, apiKey, onDirtyChange]);
 
   function patch<K extends Exclude<keyof AgentDraft, "skills">>(section: K, partial: Partial<AgentDraft[K]>) {
     setDraft((current) => ({ ...current, [section]: { ...current[section], ...partial } }));
@@ -69,7 +78,8 @@ export function AgentBuilder({ onSave, onCancel, onDirtyChange }: {
     setRawOverride(null);
     setRawError(null);
   }
-  function save() {
+  async function save() {
+    if (savePending.current) return;
     setSaveAttempted(true);
     setSaveError(null);
     if (!draft.identity.name.trim()) {
@@ -87,14 +97,24 @@ export function AgentBuilder({ onSave, onCancel, onDirtyChange }: {
       focusField("directory");
       return;
     }
+    savePending.current = true;
+    setSaving(true);
     try {
-      onSave({ ...draft, identity: { ...draft.identity, name: draft.identity.name.trim(), role: draft.identity.role.trim() }, id: crypto.randomUUID(), createdAt: new Date().toISOString() });
+      await onSave({ ...draft, identity: { ...draft.identity, name: draft.identity.name.trim(), role: draft.identity.role.trim() } }, apiKey || undefined);
+      if (!mounted.current) return;
+      setApiKey("");
+      onSaved();
     } catch (error) {
-      if (error instanceof StorageWriteError) setSaveError(S.builder.saveError);
+      if (!mounted.current) return;
+      if (error instanceof AgentStorageError && error.code === "storage") setSaveError(S.builder.saveError);
+      else if (error instanceof AgentStorageError && error.code === "keychain") setSaveError(S.builder.keychainError);
       else {
         setSaveError(S.common.error);
         console.error(error);
       }
+    } finally {
+      savePending.current = false;
+      if (mounted.current) setSaving(false);
     }
   }
 
@@ -103,8 +123,8 @@ export function AgentBuilder({ onSave, onCancel, onDirtyChange }: {
       <header className="page-head">
         <div><h1>{S.builder.title}</h1><p className="description">{S.builder.description}</p></div>
         <div className="button-row">
-          <Button type="button" variant="outline" onClick={onCancel}>{S.builder.cancel}</Button>
-          <Button type="button" onClick={save}>{S.builder.save}</Button>
+          <Button type="button" variant="outline" disabled={saving} onClick={onCancel}>{S.builder.cancel}</Button>
+          <Button type="button" disabled={saving} onClick={save}>{S.builder.save}</Button>
         </div>
       </header>
       {saveError && <Hint error>{saveError}</Hint>}
@@ -148,6 +168,9 @@ export function AgentBuilder({ onSave, onCancel, onDirtyChange }: {
               <NativeSelect value={draft.backend.model} onChange={(event) => patch("backend", { model: event.target.value })}>
                 {BACKENDS[draft.backend.id].models.map((model) => <option key={model.id} value={model.id}>{model.label}</option>)}
               </NativeSelect>
+            </Field>
+            <Field label={S.backend.apiKey} hint={S.backend.apiKeyHint}>
+              <Input type="password" autoComplete="off" value={apiKey} onChange={(event) => setApiKey(event.target.value)} />
             </Field>
           </TabsContent>
           <TabsContent value="harness" className="form">

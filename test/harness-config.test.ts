@@ -1,7 +1,7 @@
 import { expect, it } from "vitest";
 import { S } from "../src/strings";
-import { configToHarness, harnessToConfig } from "../ui/src/lib/harness-config";
-import { HARNESS_BLOCKS } from "../ui/src/lib/agent-data";
+import { configToHarness, harnessToConfig } from "../src/agents/harness-config.js";
+import { HARNESS_BLOCKS } from "../src/agents/agent-data.js";
 
 it.each([
   S.harness.templateText.blank,

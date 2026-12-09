@@ -1,4 +1,4 @@
-import { S } from "../../../src/strings";
+import { S } from "../strings.js";
 
 export const BACKENDS = {
   claude: { label: S.backend.names.claude, models: [
