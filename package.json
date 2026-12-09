@@ -1,5 +1,6 @@
 {
   "name": "codecai",
+  "productName": "CodecAI",
   "version": "0.1.0",
   "description": "An agent factory for developers and students.",
   "private": true,

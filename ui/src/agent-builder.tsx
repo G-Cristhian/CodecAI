@@ -14,7 +14,7 @@ import { ToolsEditor } from "./builder/tools-editor";
 import { AGENT_COLORS, BACKENDS, MEMORY_CATEGORIES, type BackendId } from "../../src/agents/agent-data.js";
 import { createAgentDraft, type AgentDraft, type Harness } from "../../src/agents/agent.js";
 import { configToHarness, harnessToConfig } from "../../src/agents/harness-config.js";
-import { AgentStorageError } from "./lib/agent-store";
+import { AgentStorageError } from "../../src/agents/bridge.js";
 
 const SECTIONS = [
   { id: "identity", icon: User }, { id: "backend", icon: Plug },
@@ -32,12 +32,6 @@ export function AgentBuilder({ onSave, onSaved, onCancel, onDirtyChange }: {
   const [draft, setDraft] = useState(initialDraft);
   const [apiKey, setApiKey] = useState("");
   const [saving, setSaving] = useState(false);
-  const savePending = useRef(false);
-  const mounted = useRef(true);
-  useEffect(() => {
-    mounted.current = true;
-    return () => { mounted.current = false; };
-  }, []);
   const initialRaw = useMemo(() => harnessToConfig(initialDraft.harness), [initialDraft]);
   const [section, setSection] = useState("identity");
   const [rawOverride, setRawOverride] = useState<string | null>(null);
@@ -79,7 +73,7 @@ export function AgentBuilder({ onSave, onSaved, onCancel, onDirtyChange }: {
     setRawError(null);
   }
   async function save() {
-    if (savePending.current) return;
+    if (saving) return;
     setSaveAttempted(true);
     setSaveError(null);
     if (!draft.identity.name.trim()) {
@@ -97,15 +91,12 @@ export function AgentBuilder({ onSave, onSaved, onCancel, onDirtyChange }: {
       focusField("directory");
       return;
     }
-    savePending.current = true;
     setSaving(true);
     try {
       await onSave({ ...draft, identity: { ...draft.identity, name: draft.identity.name.trim(), role: draft.identity.role.trim() } }, apiKey || undefined);
-      if (!mounted.current) return;
       setApiKey("");
       onSaved();
     } catch (error) {
-      if (!mounted.current) return;
       if (error instanceof AgentStorageError && error.code === "storage") setSaveError(S.builder.saveError);
       else if (error instanceof AgentStorageError && error.code === "keychain") setSaveError(S.builder.keychainError);
       else {
@@ -113,8 +104,7 @@ export function AgentBuilder({ onSave, onSaved, onCancel, onDirtyChange }: {
         console.error(error);
       }
     } finally {
-      savePending.current = false;
-      if (mounted.current) setSaving(false);
+      setSaving(false);
     }
   }
 

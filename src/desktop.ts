@@ -1,7 +1,5 @@
 import type * as Electron from "electron";
 import { fileURLToPath } from "node:url";
-import { join } from "node:path";
-import { mkdirSync } from "node:fs";
 import { AgentFileStore } from "./agent-files.js";
 import { registerAgentHandlers } from "./agent-ipc.js";
 import { createSystemKeychain } from "./keychain.js";
@@ -11,27 +9,23 @@ type Desktop = Pick<typeof Electron, "app" | "BrowserWindow" | "Menu" | "dialog"
 
 export async function runDesktop({ app, BrowserWindow, Menu, dialog, ipcMain }: Desktop): Promise<void> {
   app.setName(S.app.name);
+  if (!app.requestSingleInstanceLock()) {
+    app.quit();
+    return;
+  }
+  let window: Electron.BrowserWindow | undefined;
+  app.on("second-instance", () => {
+    if (!window || window.isDestroyed()) return;
+    if (window.isMinimized()) window.restore();
+    window.show();
+    window.focus();
+  });
+  // Like Codec, closing the window quits on every platform.
+  app.on("window-all-closed", () => app.quit());
+  for (const signal of ["SIGINT", "SIGTERM"] as const) {
+    process.on(signal, () => app.quit());
+  }
   try {
-    const userData = join(app.getPath("appData"), "CodecAI");
-    // Set the path synchronously before Electron is ready and before taking the lock.
-    mkdirSync(userData, { recursive: true });
-    app.setPath("userData", userData);
-    if (!app.requestSingleInstanceLock()) {
-      app.quit();
-      return;
-    }
-    let window: Electron.BrowserWindow | undefined;
-    app.on("second-instance", () => {
-      if (!window || window.isDestroyed()) return;
-      if (window.isMinimized()) window.restore();
-      window.show();
-      window.focus();
-    });
-    // Like Codec, closing the window quits on every platform.
-    app.on("window-all-closed", () => app.quit());
-    for (const signal of ["SIGINT", "SIGTERM"] as const) {
-      process.on(signal, () => app.quit());
-    }
     await app.whenReady();
     const store = new AgentFileStore(app.getPath("userData"), createSystemKeychain());
     await store.initialize();
@@ -52,7 +46,7 @@ export async function runDesktop({ app, BrowserWindow, Menu, dialog, ipcMain }: 
       },
     });
     const page = new URL("./ui/index.html", import.meta.url);
-    registerAgentHandlers(ipcMain, window.webContents, page.href, store);
+    registerAgentHandlers(ipcMain, window.webContents, store);
     window.setMenu(null);
     window.on("page-title-updated", (event) => event.preventDefault());
     window.webContents.on("will-navigate", (event) => event.preventDefault());

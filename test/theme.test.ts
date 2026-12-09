@@ -11,7 +11,7 @@ import { installFakeBridge } from "./fake-bridge.js";
 
 import { THEME_KEY } from "../ui/src/lib/storage-keys";
 
-beforeEach(() => { installFakeBridge(); });
+beforeEach(async () => { await installFakeBridge(); });
 
 const html = readFileSync(join(import.meta.dirname, "../ui/index.html"), "utf8");
 const boot = readFileSync(join(import.meta.dirname, "../ui/public/theme-boot.js"), "utf8");

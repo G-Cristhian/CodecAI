@@ -3,13 +3,12 @@ import { createElement } from "react";
 import { act, cleanup, render, screen, within, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { afterEach, beforeEach, expect, it } from "vitest";
-import type { Agent } from "../src/agents/agent.js";
-import { draft } from "./agent-fixtures.js";
+import { deferred, savedAgent } from "./agent-fixtures.js";
 import { S } from "../src/strings.js";
 import { App } from "../ui/src/App";
 import { installFakeBridge } from "./fake-bridge.js";
 
-beforeEach(() => { installFakeBridge(); });
+beforeEach(async () => { await installFakeBridge(); });
 
 afterEach(() => {
   cleanup();
@@ -94,7 +93,7 @@ it("renders home and builder wording, labels, placeholders, and errors from stri
 });
 
 it("loads saved agents from the bridge on startup", async () => {
-  const bridge = installFakeBridge([savedAgent()]);
+  const bridge = await installFakeBridge([savedAgent()]);
   render(createElement(App));
   await screen.findByRole("heading", { name: "Ada" });
   expect(bridge.list).toHaveBeenCalledOnce();
@@ -103,7 +102,7 @@ it("loads saved agents from the bridge on startup", async () => {
 });
 
 it("shows an empty library and a short message when the first load fails", async () => {
-  const bridge = installFakeBridge();
+  const bridge = await installFakeBridge();
   bridge.list.mockResolvedValueOnce({ ok: false, code: "storage" });
   render(createElement(App));
   expect((await screen.findByRole("alert")).textContent).toBe(S.library.loadError);
@@ -111,8 +110,8 @@ it("shows an empty library and a short message when the first load fails", async
   expect(bridge.save).not.toHaveBeenCalled();
 });
 
-it("confirms deletion, keeps the card on cancel, and refreshes after removing the folder", async () => {
-  const bridge = installFakeBridge([savedAgent()]);
+it("confirms deletion, keeps the card on cancel, and removes the card without reloading the library", async () => {
+  const bridge = await installFakeBridge([savedAgent()]);
   const user = userEvent.setup();
   render(createElement(App));
   const card = (await screen.findByRole("heading", { name: "Ada" })).closest("li")!;
@@ -126,14 +125,14 @@ it("confirms deletion, keeps the card on cancel, and refreshes after removing th
   dialog = await screen.findByRole("dialog", { name: S.library.deleteTitle });
   await user.click(within(dialog).getByRole("button", { name: S.library.delete }));
   expect(bridge.delete).toHaveBeenCalledExactlyOnceWith("ada");
-  expect(bridge.list).toHaveBeenCalledTimes(2);
+  expect(bridge.list).toHaveBeenCalledOnce();
+  await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
   expect(screen.queryByRole("heading", { name: "Ada" })).toBeNull();
-  expect(screen.queryByRole("dialog")).toBeNull();
   expect(screen.getByText(S.home.noAgents)).toBeTruthy();
 });
 
 it("keeps the card and confirmation open when deletion fails and allows retry", async () => {
-  const bridge = installFakeBridge([savedAgent()]);
+  const bridge = await installFakeBridge([savedAgent()]);
   bridge.delete.mockResolvedValueOnce({ ok: false, code: "storage" });
   const user = userEvent.setup();
   render(createElement(App));
@@ -145,20 +144,16 @@ it("keeps the card and confirmation open when deletion fails and allows retry", 
   expect(screen.getByRole("heading", { name: "Ada", hidden: true })).toBeTruthy();
   expect(bridge.list).toHaveBeenCalledOnce();
   await user.click(within(dialog).getByRole("button", { name: S.library.delete }));
+  await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
   expect(screen.queryByRole("heading", { name: "Ada" })).toBeNull();
-  expect(bridge.list).toHaveBeenCalledTimes(2);
+  expect(bridge.list).toHaveBeenCalledOnce();
 });
 
-function savedAgent(): Agent {
-  return { ...draft(), id: "ada", createdAt: "2026-01-01T00:00:00.000Z", hasApiKey: false };
-}
-
 it("waits for confirmed deletion to finish before removing the card", async () => {
-  const bridge = installFakeBridge([savedAgent()]);
-  let finish!: () => void;
-  const paused = new Promise<void>((resolve) => { finish = resolve; });
+  const bridge = await installFakeBridge([savedAgent()]);
+  const paused = deferred();
   const remove = bridge.delete.getMockImplementation()!;
-  bridge.delete.mockImplementationOnce(async (id) => { await paused; return remove(id); });
+  bridge.delete.mockImplementationOnce(async (id) => { await paused.promise; return remove(id); });
   const user = userEvent.setup();
   render(createElement(App));
   await screen.findByRole("heading", { name: "Ada" });
@@ -171,7 +166,7 @@ it("waits for confirmed deletion to finish before removing the card", async () =
   expect(bridge.list).toHaveBeenCalledOnce();
   await user.click(confirm);
   expect(bridge.delete).toHaveBeenCalledOnce();
-  await act(async () => { finish(); });
+  await act(async () => { paused.resolve(); });
   await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
   expect(screen.queryByRole("heading", { name: "Ada" })).toBeNull();
 });

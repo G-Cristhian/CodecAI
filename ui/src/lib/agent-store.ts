@@ -1,13 +1,6 @@
 import { S } from "../../../src/strings.js";
 import type { Agent, AgentInput } from "../../../src/agents/agent.js";
-import type { AgentErrorCode, AgentResult } from "../../../src/agents/bridge.js";
-
-export class AgentStorageError extends Error {
-  constructor(public readonly code: AgentErrorCode) {
-    super(S.common.error);
-    this.name = "AgentStorageError";
-  }
-}
+import { AgentStorageError, type AgentResult } from "../../../src/agents/bridge.js";
 
 async function request<T>(invoke: () => Promise<AgentResult<T>>): Promise<T> {
   let result: AgentResult<T>;

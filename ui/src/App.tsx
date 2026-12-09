@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useRef, useState } from "react";
+import { useEffect, useState } from "react";
 import { BookOpen, Bot, Folder, Plus } from "lucide-react";
 import { ToggleGroup } from "radix-ui";
 import { S } from "../../src/strings";
@@ -24,23 +24,18 @@ export function App() {
   const router = useHashRouter();
   const [agents, setAgents] = useState<Agent[]>([]);
   const [loadError, setLoadError] = useState(false);
-  const loadVersion = useRef(0);
   const [pendingDelete, setPendingDelete] = useState<Agent | null>(null);
   const [deleting, setDeleting] = useState(false);
   const [deleteError, setDeleteError] = useState(false);
-  const refresh = useCallback(async () => {
-    const version = ++loadVersion.current;
-    try {
-      const saved = await listAgents();
-      if (version === loadVersion.current) { setAgents(saved); setLoadError(false); }
-    } catch {
-      if (version === loadVersion.current) setLoadError(true);
-    }
-  }, []);
   useEffect(() => {
-    void refresh();
-    return () => { loadVersion.current++; };
-  }, [refresh]);
+    let cancelled = false;
+    void listAgents().then((saved) => {
+      if (!cancelled) setAgents(saved);
+    }).catch(() => {
+      if (!cancelled) setLoadError(true);
+    });
+    return () => { cancelled = true; };
+  }, []);
 
   async function confirmDelete() {
     if (!pendingDelete || deleting) return;
@@ -50,7 +45,6 @@ export function App() {
       await deleteAgent(pendingDelete.id);
       setAgents((current) => current.filter((agent) => agent.id !== pendingDelete.id));
       setPendingDelete(null);
-      await refresh();
     } catch { setDeleteError(true); }
     finally { setDeleting(false); }
   }
@@ -107,7 +101,6 @@ export function App() {
           onCancel={() => router.leave("#/")} onSaved={() => router.leave("#/")} onSave={async (agent, apiKey) => {
             const saved = await saveAgent(agent, apiKey);
             setAgents((current) => [...current.filter((agent) => agent.id !== saved.id), saved]);
-            await refresh();
           }} /> : <>
           {router.route !== "#/projects" && <section aria-labelledby="agent-library-title">
             <Card className="gap-4 p-5">

@@ -1,7 +1,9 @@
+import { hasControlCharacters } from "../text-validation.js";
+export { hasControlCharacters } from "../text-validation.js";
 import { AGENT_COLORS, BACKENDS, SKILLS, type BackendId } from "./agent-data.js";
 import { createAgentDraft, type Agent, type AgentInput } from "./agent.js";
 
-function record(value: unknown): Record<string, unknown> {
+export function record(value: unknown): Record<string, unknown> {
   return value !== null && typeof value === "object" && !Array.isArray(value) ? value as Record<string, unknown> : {};
 }
 function choice<T extends string>(value: unknown, values: readonly T[], fallback: T): T {
@@ -58,7 +60,7 @@ export function validAgentId(value: unknown): value is string {
 
 export function agentSlug(name: string): string {
   return name.toLowerCase().replace(/\s+/g, "-").replace(/[^a-z0-9-]/g, "")
-    .replace(/-+/g, "-").replace(/^-|-$/g, "") || "agent";
+    .replace(/-+/g, "-").replace(/^-/, "").slice(0, 64).replace(/-$/, "") || "agent";
 }
 
 function sameShape(value: unknown, expected: unknown): boolean {
@@ -87,5 +89,5 @@ export function validAgentInput(value: unknown): value is AgentInput {
 }
 
 export function validApiKey(value: unknown): value is string | undefined {
-  return value === undefined || (typeof value === "string" && !/[\u0000-\u001f\u007f-\u009f]/u.test(value));
+  return value === undefined || (typeof value === "string" && !hasControlCharacters(value));
 }

@@ -6,13 +6,14 @@ import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import { S } from "../src/strings";
 import { App } from "../ui/src/App";
 import { listAgents } from "../ui/src/lib/agent-store";
+import { deferred } from "./agent-fixtures.js";
 import { installFakeBridge } from "./fake-bridge.js";
 
 import { HARNESS_BLOCKS, MEMORY_CATEGORIES } from "../src/agents/agent-data.js";
 import { harnessToConfig } from "../src/agents/harness-config.js";
 
-let bridge: ReturnType<typeof installFakeBridge>;
-beforeEach(() => { bridge = installFakeBridge(); });
+let bridge: Awaited<ReturnType<typeof installFakeBridge>>;
+beforeEach(async () => { bridge = await installFakeBridge(); });
 
 afterEach(() => { cleanup(); vi.restoreAllMocks(); vi.unstubAllGlobals(); localStorage.clear(); history.replaceState(null, "", "#/"); });
 
@@ -252,7 +253,7 @@ it("saves a card with name, role, and backend, hides the home empty state, and r
   await user.selectOptions(select(S.backend.picker), "codex");
   await user.selectOptions(select(S.backend.model), "gpt-5.1-codex");
   await user.click(screen.getByRole("button", { name: S.builder.save }));
-  expect(screen.queryByRole("heading", { name: S.builder.title })).toBeNull();
+  await waitFor(() => expect(screen.queryByRole("heading", { name: S.builder.title })).toBeNull());
   expect(screen.queryByText(S.home.noAgents)).toBeNull();
   const saved = (await listAgents())[0];
   expect(saved.identity.name).toBe("Ada");
@@ -483,11 +484,10 @@ it("logs only a generic error when the transport rejects with private details", 
 });
 
 function pauseNextSave() {
-  let finish!: () => void;
-  const paused = new Promise<void>((resolve) => { finish = resolve; });
+  const paused = deferred();
   const save = bridge.save.getMockImplementation()!;
-  bridge.save.mockImplementationOnce(async (...args) => { await paused; return save(...args); });
-  return finish;
+  bridge.save.mockImplementationOnce(async (...args) => { await paused.promise; return save(...args); });
+  return paused.resolve;
 }
 
 it("awaits a pending save and prevents duplicate submissions", async () => {
@@ -503,7 +503,7 @@ it("awaits a pending save and prevents duplicate submissions", async () => {
   expect(bridge.save).toHaveBeenCalledTimes(1);
   await act(async () => { finish(); });
   await screen.findByRole("heading", { name: "Ada" });
-  expect(bridge.list).toHaveBeenCalledTimes(2);
+  expect(bridge.list).toHaveBeenCalledOnce();
 });
 
 it("does not close a newer draft when a pending save from an earlier builder finishes", async () => {
@@ -522,13 +522,14 @@ it("does not close a newer draft when a pending save from an earlier builder fin
   expect(location.hash).toBe("#/agents/new");
 });
 
-it("keeps a successful save visible when the library refresh fails", async () => {
+it("uses the saved result without another library load", async () => {
   const { user } = await openBuilder();
   await user.type(textbox(S.identity.name), "Ada");
   bridge.list.mockResolvedValueOnce({ ok: false, code: "storage" });
   await user.click(screen.getByRole("button", { name: S.builder.save }));
-  expect(screen.getByRole("alert").textContent).toBe(S.library.loadError);
-  expect(screen.getByRole("heading", { name: "Ada" })).toBeTruthy();
+  await screen.findByRole("heading", { name: "Ada" });
+  expect(screen.queryByRole("alert")).toBeNull();
+  expect(bridge.list).toHaveBeenCalledOnce();
   expect(screen.queryByRole("heading", { name: S.builder.title })).toBeNull();
   expect(bridge.save).toHaveBeenCalledTimes(1);
 });

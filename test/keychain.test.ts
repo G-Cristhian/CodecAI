@@ -1,74 +1,134 @@
+import { Writable } from "node:stream";
+import type { ExecFileException } from "node:child_process";
 import { expect, it, vi } from "vitest";
-import { createSystemKeychain } from "../src/keychain.js";
+import { createSystemKeychain, KeychainError } from "../src/keychain.js";
+import { deferred } from "./agent-fixtures.js";
 
-function fixture(platform: NodeJS.Platform = "linux") {
-  const spawn = vi.fn<NonNullable<Parameters<typeof createSystemKeychain>[0]>["spawn"] & {}>(() => ({
-    status: 0, stdout: "", stderr: "", signal: null,
-  }));
-  const onPath = vi.fn(() => true);
-  return { spawn, onPath, keychain: createSystemKeychain({ platform, spawn, onPath }) };
+type Spawn = NonNullable<NonNullable<Parameters<typeof createSystemKeychain>[0]>["spawn"]>;
+function fixture(platform: NodeJS.Platform = "linux", installed = true) {
+  const inputs: string[] = [];
+  const callbacks: Parameters<Spawn>[3][] = [];
+  const streams: Writable[] = [];
+  const spawn = vi.fn<Spawn>((_command, _args, _options, callback) => {
+    callbacks.push(callback);
+    const index = inputs.length;
+    inputs.push("");
+    const stdin = new Writable({ write(chunk, _encoding, done) { inputs[index] += String(chunk); done(); } });
+    streams.push(stdin);
+    return { stdin };
+  });
+  const onPath = vi.fn((command: string) => installed ? `/tools/${command}` : undefined);
+  const keychain = createSystemKeychain({ platform, spawn, onPath });
+  const finish = (stdout = "", error: ExecFileException | null = null, stderr = "") => callbacks.shift()!(error, stdout, stderr);
+  return { spawn, onPath, keychain, inputs, streams, finish };
 }
 
-it("uses secret-tool on Linux with the service and account, sending secrets only on stdin", () => {
-  const { keychain, spawn } = fixture();
+it("uses secret-tool on Linux with the service and account, sending secrets only on stdin", async () => {
+  const { keychain, spawn, inputs, finish, onPath } = fixture();
   const secret = 'secret-"\\$()';
-  keychain.set("ada", secret);
-  expect(spawn).toHaveBeenCalledWith("secret-tool", ["store", "--label", "CodecAI ada", "service", "codecai-agents", "account", "ada"], expect.objectContaining({ input: secret, encoding: "utf8", timeout: 10_000 }));
+  const saving = keychain.set("ada", secret);
+  expect(spawn).toHaveBeenCalledWith("/tools/secret-tool", ["store", "--label", "CodecAI ada", "service", "codecai-agents", "account", "ada"], expect.objectContaining({ encoding: "utf8", timeout: 10_000, killSignal: "SIGKILL", maxBuffer: 64 * 1024 }), expect.any(Function));
+  expect(inputs).toEqual([secret]);
   expect(JSON.stringify(spawn.mock.calls[0][1])).not.toContain(secret);
   expect(spawn.mock.calls[0][2].shell).toBeUndefined();
-  spawn.mockReturnValueOnce({ status: 0, stdout: secret + "\n", stderr: "", signal: null });
-  expect(keychain.get("ada")).toBe(secret);
-  keychain.delete("ada");
+  finish();
+  await saving;
+  const getting = keychain.get("ada");
+  finish(secret + "\n");
+  expect(await getting).toBe(secret);
+  const deleting = keychain.delete("ada");
+  finish();
+  await deleting;
   expect(spawn.mock.calls[1][1]).toEqual(["lookup", "service", "codecai-agents", "account", "ada"]);
   expect(spawn.mock.calls[2][1]).toEqual(["clear", "service", "codecai-agents", "account", "ada"]);
+  expect(await keychain.available()).toBe(true);
+  expect(onPath).toHaveBeenCalledExactlyOnceWith("secret-tool");
 });
 
-it("uses security's quoted interactive input on macOS without a shell or secrets in arguments", () => {
-  const { keychain, spawn } = fixture("darwin");
+it("keeps the event loop responsive while a keychain command is pending", async () => {
+  const { keychain, finish } = fixture();
+  let settled = false;
+  const saving = keychain.set("ada", "secret").then(() => { settled = true; });
+  const tick = deferred();
+  setTimeout(tick.resolve, 0);
+  await tick.promise;
+  expect(settled).toBe(false);
+  finish();
+  await saving;
+  expect(settled).toBe(true);
+});
+
+it("uses security's quoted interactive input and reads back the macOS key before succeeding", async () => {
+  const { keychain, spawn, inputs, finish } = fixture("darwin");
   const secret = 'key"\\$(test)';
-  keychain.set("ada", secret);
-  expect(spawn).toHaveBeenCalledWith("security", ["-i"], expect.objectContaining({ input: 'add-generic-password -U -s codecai-agents -a "ada" -w "key\\"\\\\$(test)"\n' }));
+  const saving = keychain.set("ada", secret);
+  expect(spawn.mock.calls[0][0]).toBe("/tools/security");
+  expect(spawn.mock.calls[0][1]).toEqual(["-i"]);
+  expect(inputs[0]).toBe('add-generic-password -U -s codecai-agents -a "ada" -w "key\\"\\\\$(test)"\n');
   expect(spawn.mock.calls[0][2].shell).toBeUndefined();
-  keychain.get("ada");
-  keychain.delete("ada");
+  finish();
+  await vi.waitFor(() => expect(spawn).toHaveBeenCalledTimes(2));
   expect(spawn.mock.calls[1][1]).toEqual(["find-generic-password", "-s", "codecai-agents", "-a", "ada", "-w"]);
+  finish(secret + "\n");
+  await saving;
+  const deleting = keychain.delete("ada");
+  finish();
+  await deleting;
   expect(spawn.mock.calls[2][1]).toEqual(["delete-generic-password", "-s", "codecai-agents", "-a", "ada"]);
 });
 
-it.each(["linux", "darwin"] as const)("accepts absent entries on %s", (platform) => {
-  const { keychain, spawn } = fixture(platform);
-  spawn.mockReturnValue({ status: platform === "linux" ? 1 : 44, stdout: "", stderr: "", signal: null });
-  expect(keychain.get("ada")).toBeUndefined();
-  expect(() => keychain.delete("ada")).not.toThrow();
-  expect(() => keychain.set("ada", "secret")).toThrow(expect.objectContaining({ code: "keychain" }));
+it.each(["missing", "different"])("rejects a successful macOS command when the read-back key is %s", async (kind) => {
+  const { keychain, spawn, finish } = fixture("darwin");
+  const saving = keychain.set("ada", "secret");
+  const assertion = expect(saving).rejects.toBeInstanceOf(KeychainError);
+  finish();
+  await vi.waitFor(() => expect(spawn).toHaveBeenCalledTimes(2));
+  finish(kind === "different" ? "old-secret\n" : "", kind === "missing" ? Object.assign(new Error("private output"), { code: 44 }) : null);
+  await assertion;
 });
 
-it.each(["status", "error", "signal", "throw"])("discards secrets and tool output from a spawn %s", (kind) => {
-  const { keychain, spawn } = fixture();
+it.each(["linux", "darwin"] as const)("accepts absent entries on %s", async (platform) => {
+  const { keychain, finish } = fixture(platform);
+  const error = Object.assign(new Error("not found"), { code: platform === "linux" ? 1 : 44 });
+  const getting = keychain.get("ada");
+  finish("", error);
+  expect(await getting).toBeUndefined();
+  const deleting = keychain.delete("ada");
+  finish("", error);
+  await expect(deleting).resolves.toBeUndefined();
+  const saving = keychain.set("ada", "secret");
+  finish("", error);
+  await expect(saving).rejects.toBeInstanceOf(KeychainError);
+});
+
+it.each(["status", "error", "signal", "throw", "stdin"])("discards secrets and tool output from a spawn %s", async (kind) => {
+  const { keychain, spawn, finish, streams } = fixture();
   const sensitive = "private-secret /private/path";
   if (kind === "throw") spawn.mockImplementation(() => { throw new Error(sensitive); });
-  else spawn.mockReturnValue({
-    status: kind === "status" ? 1 : 0, stdout: sensitive, stderr: sensitive,
-    error: kind === "error" ? new Error(sensitive) : undefined, signal: kind === "signal" ? "SIGKILL" : null,
-  });
-  try { keychain.set("ada", sensitive); throw new Error("Expected a failure"); }
-  catch (error) {
-    expect(error).toMatchObject({ code: "keychain", message: "keychain" });
+  const saving = keychain.set("ada", sensitive);
+  if (kind === "stdin") streams[0].emit("error", new Error(sensitive));
+  else if (kind !== "throw") finish(sensitive, Object.assign(new Error(sensitive), {
+    code: kind === "status" ? 1 : "ENOENT", signal: kind === "signal" ? "SIGKILL" as const : undefined,
+  }), sensitive);
+  await expect(saving).rejects.toMatchObject({ name: "KeychainError", message: "keychain" });
+  await saving.catch((error) => {
     expect(String(error)).not.toContain(sensitive);
     expect(error).not.toHaveProperty("cause");
-  }
+  });
 });
 
-it.each(["win32", "linux", "darwin"] as const)("reports missing keychain tools on %s without spawning", (platform) => {
-  const { keychain, spawn, onPath } = fixture(platform);
-  onPath.mockReturnValue(false);
-  expect(keychain.available()).toBe(false);
-  expect(() => keychain.set("ada", "secret")).toThrow(expect.objectContaining({ code: "keychain" }));
+it.each(["win32", "linux", "darwin"] as const)("reports missing keychain tools on %s without spawning", async (platform) => {
+  const { keychain, spawn, onPath } = fixture(platform, false);
+  expect(await keychain.available()).toBe(false);
+  await expect(keychain.set("ada", "secret")).rejects.toBeInstanceOf(KeychainError);
+  await expect(keychain.get("ada")).rejects.toBeInstanceOf(KeychainError);
+  await expect(keychain.delete("ada")).rejects.toBeInstanceOf(KeychainError);
+  expect(onPath).toHaveBeenCalledTimes(platform === "win32" ? 0 : 1);
   expect(spawn).not.toHaveBeenCalled();
 });
 
-it.each(["", "secret\ncommand", "secret\0", "secret\u007f"])("rejects invalid key text before spawning: %j", (secret) => {
+it.each(["", "secret\ncommand", "secret\0", "secret\u007f"])("rejects invalid key text before spawning: %j", async (secret) => {
   const { keychain, spawn } = fixture("darwin");
-  expect(() => keychain.set("ada", secret)).toThrow(expect.objectContaining({ code: "keychain" }));
+  await expect(keychain.set("ada", secret)).rejects.toBeInstanceOf(KeychainError);
   expect(spawn).not.toHaveBeenCalled();
 });
