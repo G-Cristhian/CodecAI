@@ -2,9 +2,9 @@
 
 Codec's sibling app; details to come.
 
-An agent factory for developers and students. This first scaffold contains only
-the desktop shell, with Agent Library and Projects empty states. The New Agent
-and New Project buttons do nothing yet.
+An agent factory for developers and students.
+New Agent opens the Agent Builder, where you can configure and save an agent.
+The New Project button is a placeholder.
 
 ## Requirements
 

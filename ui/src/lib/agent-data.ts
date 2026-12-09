@@ -1,0 +1,29 @@
+import { S } from "../../../src/strings";
+
+export const BACKENDS = {
+  claude: { label: S.backend.names.claude, models: [
+    { id: "claude-sonnet-4", label: S.backend.models.sonnet },
+    { id: "claude-opus-4", label: S.backend.models.opus },
+  ] },
+  codex: { label: S.backend.names.codex, models: [
+    { id: "gpt-5-codex", label: S.backend.models.codex },
+    { id: "gpt-5.1-codex", label: S.backend.models.codex51 },
+  ] },
+  gpt: { label: S.backend.names.gpt, models: [
+    { id: "gpt-4.1", label: S.backend.models.gpt41 },
+    { id: "gpt-4.1-mini", label: S.backend.models.gpt41mini },
+  ] },
+} as const;
+
+export const SKILLS = ["review", "debug", "testing", "study", "summary"] as const;
+export const MEMORY_CATEGORIES = ["decisions", "corrections", "preferences", "domain", "history"] as const;
+export const HARNESS_BLOCKS = ["does", "always", "never", "communicates"] as const;
+export const TEMPLATES = ["blank", "coding", "study"] as const;
+export const AGENT_COLORS = ["blue", "green", "violet"] as const;
+
+export type BackendId = keyof typeof BACKENDS;
+export type SkillId = typeof SKILLS[number];
+export type MemoryCategory = typeof MEMORY_CATEGORIES[number];
+export type HarnessBlock = typeof HARNESS_BLOCKS[number];
+export type TemplateId = typeof TEMPLATES[number];
+export type AgentColor = typeof AGENT_COLORS[number];
