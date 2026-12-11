@@ -7,7 +7,8 @@ import { promisify } from "node:util";
 import { fileURLToPath } from "node:url";
 import { expect, it, vi } from "vitest";
 import { AgentFileStore } from "../src/agent-files.js";
-import type { LoomBridge } from "../src/agents/bridge.js";
+import { ProjectFileStore } from "../src/project-files.js";
+import type { LoomBridge } from "../src/bridge.js";
 import { agentInput, draft, fakeKeychain, files, ipcFixture } from "./agent-fixtures.js";
 
 it("runs a sandbox-compatible preload through the IPC handlers and a real file store", async () => {
@@ -16,7 +17,9 @@ it("runs a sandbox-compatible preload through the IPC handlers and a real file s
     const keychain = fakeKeychain();
     const store = new AgentFileStore(root, keychain);
     await store.initialize();
-    const { invoke } = ipcFixture(store);
+    const projects = new ProjectFileStore(root);
+    await projects.initialize();
+    const { invoke } = ipcFixture(store, projects);
     let bridge!: LoomBridge;
     const exposeInMainWorld = vi.fn((name, value) => { expect(name).toBe("loom"); bridge = value; });
     const require = vi.fn((name) => {
@@ -35,7 +38,14 @@ it("runs a sandbox-compatible preload through the IPC handlers and a real file s
     runInNewContext(compiled, { exports: {}, require });
     expect(require).toHaveBeenCalledExactlyOnceWith("electron");
     expect(exposeInMainWorld).toHaveBeenCalledOnce();
-    expect(Object.keys(bridge)).toEqual(["agents"]);
+    expect(Object.keys(bridge)).toEqual(["agents", "projects"]);
+    expect(Object.keys(bridge.projects)).toEqual(["list", "create"]);
+    expect(await bridge.projects.list()).toEqual({ ok: true, value: [] });
+    const project = await bridge.projects.create({ type: "code", name: "Example" });
+    expect(project.ok).toBe(true);
+    if (!project.ok) throw new Error("Create failed");
+    expect(project.value.id).toBe("example");
+    expect(await bridge.projects.list()).toEqual({ ok: true, value: [project.value] });
     expect(Object.keys(bridge.agents)).toEqual(["list", "save", "delete"]);
     expect(await bridge.agents.list()).toEqual({ ok: true, value: [] });
     const saved = await bridge.agents.save(draft(), "secret-test-key");

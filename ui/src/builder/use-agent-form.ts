@@ -3,7 +3,7 @@ import { S } from "../../../src/strings";
 import { agentDraft, createAgentDraft, type Agent, type AgentDraft, type Harness } from "../../../src/agents/agent.js";
 import { configToHarness, harnessToConfig } from "../../../src/agents/harness-config.js";
 import type { EditSection } from "./agent-form-section";
-import { AgentStorageError } from "../../../src/agents/bridge.js";
+import { StorageError } from "../../../src/storage-result.js";
 
 export interface AgentFormProps {
   onSave: (agent: AgentDraft, apiKey?: string) => Promise<void>;
@@ -94,8 +94,8 @@ export function useAgentForm({ initial, onSave, onExit, onDirtyChange, onInvalid
       setApiKey("");
       onExit();
     } catch (error) {
-      if (error instanceof AgentStorageError && error.code === "storage") setSaveError(S.builder.saveError);
-      else if (error instanceof AgentStorageError && error.code === "keychain") setSaveError(S.builder.keychainError);
+      if (error instanceof StorageError && error.code === "storage") setSaveError(S.builder.saveError);
+      else if (error instanceof StorageError && error.code === "keychain") setSaveError(S.builder.keychainError);
       else {
         setSaveError(S.common.error);
         console.error(error);

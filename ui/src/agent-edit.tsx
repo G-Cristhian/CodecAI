@@ -14,7 +14,8 @@ export function AgentEdit({ agent, onExit, ...actions }: AgentFormProps & { agen
     section?.focus({ preventScroll: true });
   } });
   return <div className="builder">
-    <FormHeader title={S.profile.edit} description={S.edit.description} saveLabel={S.edit.save} form={form} onExit={onExit} />
+    <FormHeader title={S.profile.edit} description={S.edit.description} saveLabel={S.edit.save}
+      saving={form.saving} error={form.saveError || form.rawError} onSave={form.save} onCancel={onExit} />
     <Card className="panel edit-sections">
       {EDIT_SECTIONS.map((id) => <section key={id} ref={(element) => { if (element) sections.current[id] = element; }}
         className="form" aria-labelledby={`edit-${id}`} tabIndex={-1}>

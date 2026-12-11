@@ -10,6 +10,9 @@ import { afterEach, vi } from "vitest";
 import { AgentFileStore } from "../src/agent-files.js";
 import { agentDraft, type Agent, type AgentInput, type SavedAgent } from "../src/agents/agent.js";
 import type { AgentBridge } from "../src/agents/bridge.js";
+import { ProjectFileStore } from "../src/project-files.js";
+import type { ProjectInput, SavedProject } from "../src/projects/project.js";
+import type { ProjectBridge } from "../src/projects/bridge.js";
 import { fakeKeychain, ipcFixture } from "./agent-fixtures.js";
 
 const roots: string[] = [];
@@ -17,21 +20,28 @@ afterEach(async () => {
   await Promise.all(roots.splice(0).map((root) => fs.rm(root, { recursive: true, force: true })));
 });
 
-export async function installFakeBridge(initial: Agent[] = []) {
+export async function installFakeBridge(initial: Agent[] = [], initialProjects: ProjectInput[] = []) {
   const root = await fs.mkdtemp(join(tmpdir(), "loom-renderer-"));
   roots.push(root);
   const keychain = fakeKeychain();
   const store = new AgentFileStore(root, keychain, join(root, "home"));
   await store.initialize();
   for (const agent of initial) await store.save(agentDraft(agent), agent.hasApiKey ? "saved-test-key" : undefined);
-  const { invoke } = ipcFixture(store);
+  const projectStore = new ProjectFileStore(root);
+  await projectStore.initialize();
+  for (const project of initialProjects) await projectStore.create(project);
+  const { invoke } = ipcFixture(store, projectStore);
   const bridge = {
     list: vi.fn(() => invoke<SavedAgent[]>("agents:list")),
     save: vi.fn((input: AgentInput, apiKey?: string) => invoke<SavedAgent>("agents:save", input, apiKey)),
     delete: vi.fn((id: string) => invoke<void>("agents:delete", id)),
   } satisfies AgentBridge;
-  window.loom = { agents: bridge };
-  return { ...bridge, root, store, keychain };
+  const projects = {
+    list: vi.fn(() => invoke<SavedProject[]>("projects:list")),
+    create: vi.fn((input: ProjectInput) => invoke<SavedProject>("projects:create", input)),
+  } satisfies ProjectBridge;
+  window.loom = { agents: bridge, projects };
+  return { ...bridge, projects, projectStore, root, store, keychain };
 }
 
 export function textbox(name: string) { return screen.getByRole("textbox", { name }) as HTMLInputElement; }

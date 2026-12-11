@@ -2,6 +2,8 @@ import type * as Electron from "electron";
 import { fileURLToPath } from "node:url";
 import { AgentFileStore } from "./agent-files.js";
 import { registerAgentHandlers } from "./agent-ipc.js";
+import { ProjectFileStore } from "./project-files.js";
+import { registerProjectHandlers } from "./project-ipc.js";
 import { createSystemKeychain } from "./keychain.js";
 import { S } from "./strings.js";
 
@@ -27,8 +29,10 @@ export async function runDesktop({ app, BrowserWindow, Menu, dialog, ipcMain }: 
   }
   try {
     await app.whenReady();
-    const store = new AgentFileStore(app.getPath("userData"), createSystemKeychain());
-    await store.initialize();
+    const root = app.getPath("userData");
+    const store = new AgentFileStore(root, createSystemKeychain());
+    const projects = new ProjectFileStore(root);
+    await Promise.all([store.initialize(), projects.initialize()]);
     Menu.setApplicationMenu(null);
     window = new BrowserWindow({
       title: S.app.name,
@@ -47,6 +51,7 @@ export async function runDesktop({ app, BrowserWindow, Menu, dialog, ipcMain }: 
     });
     const page = new URL("./ui/index.html", import.meta.url);
     registerAgentHandlers(ipcMain, window.webContents, store);
+    registerProjectHandlers(ipcMain, window.webContents, projects);
     window.setMenu(null);
     window.on("page-title-updated", (event) => event.preventDefault());
     window.webContents.on("will-navigate", (event) => event.preventDefault());

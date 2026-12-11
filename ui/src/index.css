@@ -215,7 +215,8 @@
   border-radius: 6px;
   font-size: 13px;
 }
-.segmented-switch [data-state="on"] {
+.segmented-switch [data-state="on"],
+.segmented-switch [data-state="checked"] {
   background: var(--card);
   box-shadow: 0 1px 3px var(--border);
 }

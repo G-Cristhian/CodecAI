@@ -155,13 +155,12 @@ it("keeps paths and metadata out of failed IPC results", async () => {
   expect(result).not.toHaveProperty("folder");
 });
 
-it("returns an empty library when agents are missing and initializes both directories idempotently", async () => {
+it("returns an empty library when agents are missing and initializes only its own directory idempotently", async () => {
   await store.initialize();
-  expect(await fs.readdir(root)).toEqual(["agents", "projects"]);
-  expect(await fs.readdir(join(root, "projects"))).toEqual([]);
+  expect(await fs.readdir(root)).toEqual(["agents"]);
   await fs.rm(join(root, "agents"), { recursive: true });
   expect(await store.list()).toEqual([]);
-  expect(await fs.readdir(root)).toEqual(["projects"]);
+  expect(await fs.readdir(root)).toEqual([]);
 });
 
 it("creates every human-readable file and reads the same settings on startup", async () => {
@@ -365,6 +364,7 @@ it("skips folder links and refuses writes through a linked memory directory", as
   expect(await store.list()).toMatchObject([agentInput(saved)]);
   await expect(store.delete("linked")).rejects.toMatchObject({ code: "storage" });
   await fs.rm(path(saved.id, "memory"), { recursive: true });
+  await fs.mkdir(join(root, "projects"));
   await fs.symlink(join(root, "projects"), path(saved.id, "memory"), "dir");
   await expect(store.save(agentInput(saved))).rejects.toMatchObject({ code: "storage" });
   expect(await fs.readdir(join(root, "projects"))).toEqual([]);
@@ -574,6 +574,7 @@ it("refuses reads and writes through linked files without changing the link targ
   const saved = await store.save(draft());
   const outside = join(root, "projects", "identity.json");
   const original = await fs.readFile(path(saved.id, "identity.json"), "utf8");
+  await fs.mkdir(join(root, "projects"));
   await fs.writeFile(outside, original);
   await fs.rm(path(saved.id, "identity.json"));
   await fs.symlink(outside, path(saved.id, "identity.json"));

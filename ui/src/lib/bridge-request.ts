@@ -1,0 +1,10 @@
+import { S } from "../../../src/strings.js";
+import { StorageError, type StorageResult } from "../../../src/storage-result.js";
+
+export async function request<T>(invoke: () => Promise<StorageResult<T>>): Promise<T> {
+  let result: StorageResult<T>;
+  try { result = await invoke(); }
+  catch { throw new Error(S.common.error); }
+  if (!result.ok) throw new StorageError(result.code);
+  return result.value;
+}

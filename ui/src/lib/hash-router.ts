@@ -3,6 +3,7 @@ import { useEffect, useRef, useState } from "react";
 const currentRoute = () => location.hash || "#/";
 
 export const NEW_AGENT_ROUTE = "#/new-agent";
+export const NEW_PROJECT_ROUTE = "#/new-project";
 
 export function agentPath(id: string, editing = false): string {
   return `#/agents/${id}${editing ? "/edit" : ""}`;

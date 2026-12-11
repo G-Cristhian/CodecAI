@@ -1,6 +1,6 @@
 import { NEW_AGENT_ROUTE } from "../ui/src/lib/hash-router";
 import { expect, it, vi } from "vitest";
-import { AgentStorageError } from "../src/agents/bridge.js";
+import { StorageError } from "../src/storage-result.js";
 import { agentInput, draft, ipcFixture, savedAgent } from "./agent-fixtures.js";
 
 function fixture() {
@@ -53,7 +53,7 @@ it("rejects missing or extra arguments before calling storage", async () => {
 
 it.each(["storage", "keychain", "invalid", "unexpected"])("returns only the safe %s error code", async (code) => {
   const f = fixture();
-  const error = code === "unexpected" ? new Error("/private/path secret tool output") : new AgentStorageError(code as "storage" | "keychain" | "invalid");
+  const error = code === "unexpected" ? new Error("/private/path secret tool output") : new StorageError(code as "storage" | "keychain" | "invalid");
   f.store.save.mockRejectedValue(error);
   const result = await f.invoke("agents:save", draft(), "secret");
   expect(result).toEqual({ ok: false, code: code === "unexpected" ? "storage" : code });
