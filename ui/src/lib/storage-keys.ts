@@ -1,1 +1,1 @@
-export const THEME_KEY = "codecai-theme";
+export const THEME_KEY = "loom-theme";

@@ -11,7 +11,7 @@ import { S } from "../src/strings.js";
 let root: string;
 
 function fixture() {
-  const paths = new Map([["userData", join(root, "CodecAI")]]);
+  const paths = new Map([["userData", join(root, "Loom")]]);
   const app = Object.assign(new EventEmitter(), {
     setName: vi.fn(),
     getPath: vi.fn((name: string) => {
@@ -57,7 +57,7 @@ function fixture() {
 const signals = ["SIGINT", "SIGTERM"] as const;
 let originalSignals: Map<NodeJS.Signals, NodeJS.SignalsListener[]>;
 beforeEach(async () => {
-  root = await fs.mkdtemp(join(tmpdir(), "codecai-desktop-"));
+  root = await fs.mkdtemp(join(tmpdir(), "loom-desktop-"));
   vi.spyOn(keychainModule, "createSystemKeychain").mockReturnValue(fakeKeychain());
   originalSignals = new Map(signals.map((signal) => [signal, process.listeners(signal)]));
 });
@@ -79,11 +79,12 @@ it("opens the local shell in an isolated window and handles desktop lifecycle", 
   const window = f.Window.instances[0];
   expect(f.app.setName).toHaveBeenCalledWith(S.app.name);
   const manifest = JSON.parse(await fs.readFile(new URL("../package.json", import.meta.url), "utf8"));
-  expect(manifest.productName).toBe("CodecAI");
+  expect(manifest.productName).toBe("Loom");
+  expect(S.app.name).toBe(manifest.productName);
   expect(f.app.getPath).toHaveBeenCalledExactlyOnceWith("userData");
   expect(f.app.requestSingleInstanceLock.mock.invocationCallOrder[0]).toBeLessThan(f.app.whenReady.mock.invocationCallOrder[0]);
-  expect(await fs.readdir(join(root, "CodecAI"))).toEqual(["agents", "projects"]);
-  expect(await fs.readdir(join(root, "CodecAI", "projects"))).toEqual([]);
+  expect(await fs.readdir(join(root, "Loom"))).toEqual(["agents", "projects"]);
+  expect(await fs.readdir(join(root, "Loom", "projects"))).toEqual([]);
   expect(f.ipcMain.handle.mock.calls.map(([name]) => name)).toEqual(["agents:list", "agents:save", "agents:delete"]);
   expect(f.ipcMain.handle.mock.invocationCallOrder[2]).toBeLessThan(f.loadFile.mock.invocationCallOrder[0]);
   expect(window.options).toEqual({
@@ -150,7 +151,7 @@ it("reports a failed load with fixed wording and exits without showing the windo
 
 it("reports a data-directory startup failure without opening a window", async () => {
   const f = fixture();
-  await fs.writeFile(join(root, "CodecAI"), "Not a directory");
+  await fs.writeFile(join(root, "Loom"), "Not a directory");
   await runDesktop(f.electron);
   expect(f.app.whenReady).toHaveBeenCalledOnce();
   expect(f.Window.instances).toHaveLength(0);

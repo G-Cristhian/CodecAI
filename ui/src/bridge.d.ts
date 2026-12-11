@@ -1,5 +1,5 @@
-import type { CodecaiBridge } from "../../src/agents/bridge.js";
+import type { LoomBridge } from "../../src/agents/bridge.js";
 
 declare global {
-  interface Window { codecai: CodecaiBridge }
+  interface Window { loom: LoomBridge }
 }

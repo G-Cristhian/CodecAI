@@ -5,7 +5,7 @@ import { Hint } from "../shared";
 import { Button } from "../components/ui/button";
 import { SKILLS, type SkillId } from "../../../src/agents/agent-data.js";
 
-const SKILL_DRAG_TYPE = "application/x-codecai-skill";
+const SKILL_DRAG_TYPE = "application/x-loom-skill";
 
 export function SkillsEditor({ skills, onChange }: { skills: SkillId[]; onChange: (skills: SkillId[]) => void }) {
   const available = SKILLS.filter((id) => !skills.includes(id));

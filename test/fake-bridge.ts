@@ -18,7 +18,7 @@ afterEach(async () => {
 });
 
 export async function installFakeBridge(initial: Agent[] = []) {
-  const root = await fs.mkdtemp(join(tmpdir(), "codecai-renderer-"));
+  const root = await fs.mkdtemp(join(tmpdir(), "loom-renderer-"));
   roots.push(root);
   const keychain = fakeKeychain();
   const store = new AgentFileStore(root, keychain, join(root, "home"));
@@ -30,7 +30,7 @@ export async function installFakeBridge(initial: Agent[] = []) {
     save: vi.fn((input: AgentInput, apiKey?: string) => invoke<SavedAgent>("agents:save", input, apiKey)),
     delete: vi.fn((id: string) => invoke<void>("agents:delete", id)),
   } satisfies AgentBridge;
-  window.codecai = { agents: bridge };
+  window.loom = { agents: bridge };
   return { ...bridge, root, store, keychain };
 }
 
