@@ -1,30 +1,36 @@
-import { useEffect, useState } from "react";
-import { BookOpen, Bot, Folder, Plus } from "lucide-react";
+import { useCallback, useEffect, useState, type ReactNode } from "react";
+import { BookOpen, Folder, Files, MessageSquare, Plus, Settings } from "lucide-react";
 import { ToggleGroup } from "radix-ui";
 import { S } from "../../src/strings";
 import { Button } from "./components/ui/button";
 import { Card } from "./components/ui/card";
 import { Badge } from "./components/ui/badge";
 import { AgentBuilder } from "./agent-builder";
+import { AgentEdit } from "./agent-edit";
+import { AgentProfile } from "./agent-profile";
 import { deleteAgent, listAgents, saveAgent } from "./lib/agent-store";
-import type { Agent } from "../../src/agents/agent.js";
-import { BACKENDS } from "../../src/agents/agent-data.js";
+import type { AgentInput, SavedAgent } from "../../src/agents/agent.js";
+import { modelLabel } from "../../src/agents/agent-data.js";
 import { useTheme } from "./lib/theme";
-import { useHashRouter } from "./lib/hash-router";
+import { NEW_AGENT_ROUTE, agentPath, parseAgentRoute, useHashRouter } from "./lib/hash-router";
 import { Dialog, DialogClose, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from "./components/ui/dialog";
 import { EmptyState, Hint } from "./shared";
 
 const sections = [
   { route: "#/agents", label: S.nav.agentLibrary, icon: BookOpen },
   { route: "#/projects", label: S.nav.projects, icon: Folder },
+  { route: "#/sessions", placeholder: true, label: S.nav.sessions, icon: MessageSquare },
+  { route: "#/files", placeholder: true, label: S.nav.files, icon: Files },
+  { route: "#/settings", placeholder: true, label: S.nav.settings, icon: Settings },
 ];
 
 export function App() {
   const [theme, setTheme] = useTheme();
   const router = useHashRouter();
-  const [agents, setAgents] = useState<Agent[]>([]);
+  const [agents, setAgents] = useState<SavedAgent[]>([]);
+  const [loading, setLoading] = useState(true);
   const [loadError, setLoadError] = useState(false);
-  const [pendingDelete, setPendingDelete] = useState<Agent | null>(null);
+  const [pendingDelete, setPendingDelete] = useState<SavedAgent | null>(null);
   const [deleting, setDeleting] = useState(false);
   const [deleteError, setDeleteError] = useState(false);
   useEffect(() => {
@@ -33,7 +39,7 @@ export function App() {
       if (!cancelled) setAgents(saved);
     }).catch(() => {
       if (!cancelled) setLoadError(true);
-    });
+    }).finally(() => { if (!cancelled) setLoading(false); });
     return () => { cancelled = true; };
   }, []);
 
@@ -45,8 +51,64 @@ export function App() {
       await deleteAgent(pendingDelete.id);
       setAgents((current) => current.filter((agent) => agent.id !== pendingDelete.id));
       setPendingDelete(null);
+      router.leave("#/");
     } catch { setDeleteError(true); }
     finally { setDeleting(false); }
+  }
+
+  const agentRoute = parseAgentRoute(router.route);
+  const activeAgent = agents.find((agent) => agent.id === agentRoute?.id);
+  const placeholder = sections.find((section) => section.route === router.route && section.placeholder);
+
+  async function persistAgent(agent: AgentInput, apiKey?: string) {
+    const saved = await saveAgent(agent, apiKey);
+    setAgents((current) => current.some((agent) => agent.id === saved.id)
+      ? current.map((agent) => agent.id === saved.id ? saved : agent) : [...current, saved]);
+  }
+  const onDirtyChange = useCallback((dirty: boolean) => { router.dirty.current = dirty; }, [router.dirty]);
+
+  let content: ReactNode;
+  if (router.route === NEW_AGENT_ROUTE) {
+    content = <AgentBuilder onDirtyChange={onDirtyChange} onSave={persistAgent}
+      onExit={() => router.leave("#/")} />;
+  } else if (agentRoute && !activeAgent) {
+    content = <Card className="panel"><EmptyState><p>{loading ? S.profile.loading : S.profile.notFound}</p>
+      {!loading && <Button asChild variant="outline"><a href="#/">{S.profile.home}</a></Button>}
+    </EmptyState></Card>;
+  } else if (activeAgent && agentRoute?.editing) {
+    content = <AgentEdit key={activeAgent.id} agent={activeAgent} onDirtyChange={onDirtyChange}
+      onExit={() => router.leave(agentPath(activeAgent.id))}
+      onSave={(draft, apiKey) => persistAgent({ ...draft, id: activeAgent.id, createdAt: activeAgent.createdAt, hasApiKey: activeAgent.hasApiKey }, apiKey)} />;
+  } else if (activeAgent) {
+    content = <AgentProfile key={activeAgent.id} agent={activeAgent}
+      onDelete={() => { setDeleteError(false); setPendingDelete(activeAgent); }} />;
+  } else if (placeholder) {
+    content = <Card className="panel"><h1>{placeholder.label}</h1><EmptyState>
+      <placeholder.icon aria-hidden="true" className="empty-icon" /><p>{S.placeholder.comingSoon}</p>
+    </EmptyState></Card>;
+  } else {
+    content = <>
+      {router.route !== "#/projects" && <section aria-labelledby="agent-library-title">
+        <Card className="gap-4 p-5">
+          <h1 id="agent-library-title">{S.nav.agentLibrary}</h1>
+          {agents.length > 0 ? <Hint>{S.library.saved}</Hint> : <EmptyState>
+            <BookOpen aria-hidden="true" className="empty-icon" />
+            <p>{S.home.noAgents}</p>
+          </EmptyState>}
+          <Button asChild className="self-start"><a href={NEW_AGENT_ROUTE}><Plus aria-hidden="true" />{S.home.newAgent}</a></Button>
+        </Card>
+      </section>}
+      {router.route !== "#/agents" && <section aria-labelledby="projects-title">
+        <Card className="gap-0 p-5">
+          <h1 id="projects-title">{S.nav.projects}</h1>
+          <EmptyState>
+            <Folder aria-hidden="true" className="empty-icon" />
+            <p>{S.home.noProjects}</p>
+            <Button type="button"><Plus aria-hidden="true" />{S.home.newProject}</Button>
+          </EmptyState>
+        </Card>
+      </section>}
+    </>;
   }
 
   return (
@@ -58,7 +120,7 @@ export function App() {
         <nav className="main-nav">
           {sections.map(({ route, label, icon: Icon }) => (
             <Button key={route} asChild variant="ghost" size="sm">
-              <a href={route}>
+              <a href={route} aria-current={router.route === route ? "page" : undefined}>
                 <Icon aria-hidden="true" />
                 <span>{label}</span>
               </a>
@@ -68,14 +130,14 @@ export function App() {
         {agents.length > 0 && <section className="sidebar-library" aria-labelledby="sidebar-library-title">
           <h2 id="sidebar-library-title">{S.nav.agentLibrary}</h2>
           <ul className="library-list">
-            {agents.map((agent, index) => <li key={`${agent.id}-${index}`}>
-              <Card className="library-card">
-                <span className="agent-avatar" data-color={agent.identity.color}><Bot aria-hidden="true" /></span>
-                <h3>{agent.identity.name}</h3>
-                <Hint>{agent.identity.role || S.library.noRole}</Hint>
-                <Badge>{BACKENDS[agent.backend.id].label}</Badge>
-                <Button type="button" size="sm" variant="outline" onClick={() => { setDeleteError(false); setPendingDelete(agent); }}>{S.library.delete}</Button>
-              </Card>
+            {agents.map((agent) => <li key={agent.id}>
+              <a href={agentPath(agent.id)} aria-current={activeAgent?.id === agent.id ? "page" : undefined} className="library-link">
+                <Card className="library-card">
+                  <div className="library-name"><span className="agent-dot" data-color={agent.identity.color} aria-hidden="true" /><h3>{agent.identity.name}</h3></div>
+                  <Hint className="line-clamp-2">{agent.identity.role || S.library.noRole}</Hint>
+                  <Badge>{modelLabel(agent.backend)}</Badge>
+                </Card>
+              </a>
             </li>)}
           </ul>
         </section>}
@@ -97,32 +159,7 @@ export function App() {
       </aside>
       <main className="page-content">
         {loadError && <Hint error>{S.library.loadError}</Hint>}
-        {router.route === "#/agents/new" ? <AgentBuilder onDirtyChange={(dirty) => { router.dirty.current = dirty; }}
-          onCancel={() => router.leave("#/")} onSaved={() => router.leave("#/")} onSave={async (agent, apiKey) => {
-            const saved = await saveAgent(agent, apiKey);
-            setAgents((current) => [...current.filter((agent) => agent.id !== saved.id), saved]);
-          }} /> : <>
-          {router.route !== "#/projects" && <section aria-labelledby="agent-library-title">
-            <Card className="gap-4 p-5">
-              <h1 id="agent-library-title">{S.nav.agentLibrary}</h1>
-              {agents.length > 0 ? <Hint>{S.library.saved}</Hint> : <EmptyState>
-                <BookOpen aria-hidden="true" className="empty-icon" />
-                <p>{S.home.noAgents}</p>
-              </EmptyState>}
-              <Button asChild className="self-start"><a href="#/agents/new"><Plus aria-hidden="true" />{S.home.newAgent}</a></Button>
-            </Card>
-          </section>}
-          {router.route !== "#/agents" && <section aria-labelledby="projects-title">
-            <Card className="gap-0 p-5">
-              <h1 id="projects-title">{S.nav.projects}</h1>
-              <EmptyState>
-                <Folder aria-hidden="true" className="empty-icon" />
-                <p>{S.home.noProjects}</p>
-                <Button type="button"><Plus aria-hidden="true" />{S.home.newProject}</Button>
-              </EmptyState>
-            </Card>
-          </section>}
-        </>}
+        {content}
         <Dialog open={pendingDelete !== null} onOpenChange={(open) => { if (!open && !deleting) setPendingDelete(null); }}>
           <DialogContent className="confirm-dialog">
             <DialogHeader>
@@ -133,7 +170,7 @@ export function App() {
             {deleteError && <Hint error>{S.library.deleteError}</Hint>}
             <DialogFooter>
               <DialogClose asChild><Button type="button" variant="outline" disabled={deleting}>{S.library.keep}</Button></DialogClose>
-              <Button type="button" disabled={deleting} onClick={confirmDelete}>{S.library.delete}</Button>
+              <Button type="button" variant="destructive" disabled={deleting} onClick={confirmDelete}>{S.library.delete}</Button>
             </DialogFooter>
           </DialogContent>
         </Dialog>

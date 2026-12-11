@@ -2,6 +2,17 @@ import { useEffect, useRef, useState } from "react";
 
 const currentRoute = () => location.hash || "#/";
 
+export const NEW_AGENT_ROUTE = "#/new-agent";
+
+export function agentPath(id: string, editing = false): string {
+  return `#/agents/${id}${editing ? "/edit" : ""}`;
+}
+
+export function parseAgentRoute(path: string): { id: string; editing: boolean } | null {
+  const match = /^#\/agents\/([a-z0-9-]+)(\/edit)?$/.exec(path);
+  return match ? { id: match[1], editing: !!match[2] } : null;
+}
+
 export function useHashRouter() {
   const [route, setRoute] = useState(() => ({ path: currentRoute() }));
   const [pendingRoute, setPendingRoute] = useState<string | null>(null);
@@ -15,7 +26,7 @@ export function useHashRouter() {
         setPendingRoute(null);
         return;
       }
-      if (activeRoute.current.path === "#/agents/new" && dirty.current) {
+      if (dirty.current) {
         setPendingRoute(next);
         return;
       }
@@ -38,7 +49,7 @@ export function useHashRouter() {
 
   function stay() {
     setPendingRoute(null);
-    // Restore the builder as a history entry, so Back can be tried again.
+    // Restore the form as a history entry, so Back can be tried again.
     if (currentRoute() !== activeRoute.current.path) location.hash = activeRoute.current.path;
   }
 

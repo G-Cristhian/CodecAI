@@ -8,7 +8,7 @@ import { fileURLToPath } from "node:url";
 import { expect, it, vi } from "vitest";
 import { AgentFileStore } from "../src/agent-files.js";
 import type { CodecaiBridge } from "../src/agents/bridge.js";
-import { draft, fakeKeychain, ipcFixture } from "./agent-fixtures.js";
+import { agentInput, draft, fakeKeychain, files, ipcFixture } from "./agent-fixtures.js";
 
 it("runs a sandbox-compatible preload through the IPC handlers and a real file store", async () => {
   const root = await fs.mkdtemp(join(tmpdir(), "codecai-preload-"));
@@ -44,12 +44,19 @@ it("runs a sandbox-compatible preload through the IPC handlers and a real file s
     expect(saved.value.id).toBe("ada");
     expect(saved.value.hasApiKey).toBe(true);
     expect(keychain.set).toHaveBeenCalledWith("ada", "secret-test-key");
-    expect(await bridge.agents.list()).toEqual({ ok: true, value: [saved.value] });
-    const renamed = { ...saved.value, identity: { ...saved.value.identity, name: "Renamed" } };
-    expect(await bridge.agents.save(renamed)).toEqual({ ok: true, value: renamed });
+    const date = new Date("2025-01-01T00:00:00.000Z");
+    for (const file of files) await fs.utimes(join(root, "agents", "ada", file), date, date);
+    expect(await bridge.agents.list()).toEqual({ ok: true, value: [{ ...saved.value, updatedAt: "2025-01-01T00:00:00.000Z" }] });
+    const renamed = { ...agentInput(saved.value), identity: { ...saved.value.identity, name: "Renamed" } };
+    vi.useFakeTimers({ toFake: ["Date"] });
+    vi.setSystemTime(new Date("2026-12-11T12:00:00.000Z"));
+    const updated = await bridge.agents.save(renamed);
+    expect(updated).toEqual({ ok: true, value: { ...renamed, folder: saved.value.folder, updatedAt: "2026-12-11T12:00:00.000Z" } });
+    await fs.utimes(join(root, "agents", "ada", "identity.json"), date, date);
+    expect(await bridge.agents.save(renamed)).toEqual({ ok: true, value: { ...renamed, folder: saved.value.folder, updatedAt: "2025-01-01T00:00:00.000Z" } });
     expect(await fs.readdir(join(root, "agents"))).toEqual(["ada"]);
     expect(await bridge.agents.delete("ada")).toEqual({ ok: true, value: undefined });
     expect(await fs.readdir(join(root, "agents"))).toEqual([]);
     expect(keychain.delete).toHaveBeenCalledWith("ada");
-  } finally { await fs.rm(root, { recursive: true, force: true }); }
+  } finally { vi.useRealTimers(); await fs.rm(root, { recursive: true, force: true }); }
 });

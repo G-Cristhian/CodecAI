@@ -1,6 +1,7 @@
+import { NEW_AGENT_ROUTE } from "../ui/src/lib/hash-router";
 import { expect, it, vi } from "vitest";
 import { AgentStorageError } from "../src/agents/bridge.js";
-import { draft, ipcFixture, savedAgent } from "./agent-fixtures.js";
+import { agentInput, draft, ipcFixture, savedAgent } from "./agent-fixtures.js";
 
 function fixture() {
   const agent = savedAgent();
@@ -15,7 +16,7 @@ it("passes saves, updates, deletes and list calls from the app's own main frame"
   expect(await f.invoke("agents:list")).toEqual({ ok: true, value: [f.agent] });
   expect(await f.invoke("agents:save", draft(), "secret")).toEqual({ ok: true, value: f.agent });
   expect(f.store.save).toHaveBeenCalledWith(draft(), "secret");
-  expect(await f.invoke("agents:save", f.agent)).toEqual({ ok: true, value: f.agent });
+  expect(await f.invoke("agents:save", agentInput(f.agent))).toEqual({ ok: true, value: f.agent });
   expect(await f.invoke("agents:delete", "ada")).toEqual({ ok: true, value: undefined });
   expect(f.store.delete).toHaveBeenCalledWith("ada");
 });
@@ -34,7 +35,7 @@ it.each(["unknown", "subframe", "missing", "destroyed"])("refuses %s senders bef
 
 it("trusts the app's main frame even when Chromium encodes its file URL differently", async () => {
   const f = fixture();
-  f.frame.url = "file:///test-app/ui/%69ndex.html#/agents/new";
+  f.frame.url = "file:///test-app/ui/%69ndex.html" + NEW_AGENT_ROUTE;
   expect(await f.invoke("agents:list")).toEqual({ ok: true, value: [f.agent] });
   expect(f.store.list).toHaveBeenCalledOnce();
 });

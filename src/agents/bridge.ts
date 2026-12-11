@@ -1,4 +1,4 @@
-import type { Agent, AgentInput } from "./agent.js";
+import type { SavedAgent, AgentInput } from "./agent.js";
 
 export type AgentErrorCode = "storage" | "keychain" | "invalid";
 export class AgentStorageError extends Error {
@@ -11,8 +11,8 @@ export class AgentStorageError extends Error {
 export type AgentResult<T> = { ok: true; value: T } | { ok: false; code: AgentErrorCode };
 
 export interface AgentBridge {
-  list(): Promise<AgentResult<Agent[]>>;
-  save(agent: AgentInput, apiKey?: string): Promise<AgentResult<Agent>>;
+  list(): Promise<AgentResult<SavedAgent[]>>;
+  save(agent: AgentInput, apiKey?: string): Promise<AgentResult<SavedAgent>>;
   delete(id: string): Promise<AgentResult<void>>;
 }
 

@@ -456,19 +456,6 @@ input:focus-visible {
   font-size: 14px;
   font-weight: 600;
 }
-.agent-avatar {
-  display: grid;
-  place-items: center;
-  width: 30px;
-  height: 30px;
-  border-radius: var(--radius);
-  background: var(--accent);
-  color: var(--agent-color);
-}
-.agent-avatar svg {
-  width: 18px;
-  height: 18px;
-}
 [data-color="blue"] { --agent-color: var(--primary); }
 [data-color="green"] { --agent-color: #27804c; }
 [data-color="violet"] { --agent-color: #8860ce; }
@@ -481,4 +468,30 @@ input:focus-visible {
   .page-content { padding: 16px; }
   .builder-layout { grid-template-columns: 116px minmax(0, 1fr); gap: 12px; }
   .panel { padding: 14px; }
+}
+
+.library-link { display: block; border-radius: var(--radius); }
+.library-link:hover .library-card { background: var(--muted); }
+.library-link[aria-current="page"] .library-card { border-color: var(--primary); background: var(--accent); }
+.library-name, .profile-title { display: flex; align-items: center; gap: 8px; }
+.agent-dot { width: 10px; height: 10px; flex-shrink: 0; border-radius: 50%; background: var(--agent-color); }
+.agent-profile { display: flex; flex-direction: column; gap: 24px; min-width: 0; }
+.breadcrumb { display: flex; flex-wrap: wrap; gap: 8px; font-size: 13px; color: var(--muted-foreground); overflow-wrap: anywhere; }
+.breadcrumb a:hover { text-decoration: underline; }
+.profile-identity { min-width: 0; flex: 1 1 280px; display: flex; flex-direction: column; gap: 6px; }
+.profile-title { flex-wrap: wrap; }
+.profile-title h1 { font-size: 30px; overflow-wrap: anywhere; }
+.profile-text, .prompt-text { overflow-wrap: anywhere; white-space: pre-wrap; }
+.prompt-text { line-height: 24px; }
+.profile-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 20px; }
+.profile-wide { grid-column: 1 / -1; }
+.profile-tool-heading { display: flex; justify-content: space-between; align-items: center; gap: 12px; flex-wrap: wrap; }
+.agent-profile .check-row { cursor: default; }
+.profile-tags { display: flex; flex-wrap: wrap; gap: 8px; }
+.form-actions { display: flex; flex-direction: column; align-items: flex-end; gap: 8px; max-width: 480px; }
+.edit-sections > section { scroll-margin-top: calc(var(--topbar-h) + 24px); }
+.edit-sections > section + section { border-top: 1px solid var(--border); padding-top: 24px; }
+.edit-sections { gap: 24px; }
+@media (max-width: 900px) {
+  .profile-grid { grid-template-columns: minmax(0, 1fr); }
 }

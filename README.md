@@ -2,6 +2,7 @@
 
 An agent factory for developers and students.
 New Agent opens the Agent Builder, where you can configure and save an agent.
+Open a saved agent to view its profile, edit its settings, or delete it.
 The New Project button is a placeholder.
 
 Agents are saved as readable files in one folder per agent under Electron's

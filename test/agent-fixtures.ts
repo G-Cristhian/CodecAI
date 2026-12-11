@@ -1,8 +1,11 @@
+import fs from "node:fs/promises";
+import { join } from "node:path";
 import type { IpcMainInvokeEvent, WebContents } from "electron";
 import { vi } from "vitest";
-import { createAgentDraft, type Agent, type AgentDraft } from "../src/agents/agent.js";
+import { agentDraft, createAgentDraft, type Agent, type AgentDraft, type SavedAgent } from "../src/agents/agent.js";
 import type { AgentResult } from "../src/agents/bridge.js";
 import { registerAgentHandlers } from "../src/agent-ipc.js";
+import { NEW_AGENT_ROUTE } from "../ui/src/lib/hash-router";
 import type { Keychain } from "../src/keychain.js";
 
 export function draft(name = "Ada"): AgentDraft {
@@ -11,8 +14,18 @@ export function draft(name = "Ada"): AgentDraft {
   return value;
 }
 
-export function savedAgent(overrides: Partial<Agent> = {}): Agent {
-  return { ...draft(), id: "ada", createdAt: "2026-01-01T00:00:00.000Z", hasApiKey: false, ...overrides };
+export function savedAgent(overrides: Partial<SavedAgent> = {}): SavedAgent {
+  return { ...draft(), id: "ada", createdAt: "2026-01-01T00:00:00.000Z", hasApiKey: false,
+    updatedAt: "2026-01-01T00:00:00.000Z", folder: "agents/ada", ...overrides };
+}
+
+export function agentInput(agent: Agent): Agent {
+  return { ...agentDraft(agent), id: agent.id, createdAt: agent.createdAt, hasApiKey: agent.hasApiKey };
+}
+
+export const files = ["identity.json", "backend.json", "harness.md", "skills.json", "tools.json", "memory/config.json"];
+export async function readJson(root: string, id: string, file: string) {
+  return JSON.parse(await fs.readFile(join(root, "agents", id, file), "utf8"));
 }
 
 export function deferred<T = void>() {
@@ -34,7 +47,7 @@ export function fakeKeychain() {
 
 export function ipcFixture(store: Parameters<typeof registerAgentHandlers>[2]) {
   const page = "file:///test-app/ui/index.html";
-  const frame = { url: page + "#/agents/new" };
+  const frame = { url: page + NEW_AGENT_ROUTE };
   const contents = { isDestroyed: vi.fn(() => false), mainFrame: frame };
   const event = { sender: contents, senderFrame: frame } as unknown as IpcMainInvokeEvent;
   const handlers = new Map<string, (event: IpcMainInvokeEvent, ...args: unknown[]) => unknown>();

@@ -1,0 +1,26 @@
+import { useRef } from "react";
+import { S } from "../../src/strings";
+import type { SavedAgent } from "../../src/agents/agent.js";
+import { AgentFormSection, EDIT_SECTIONS, type EditSection } from "./builder/agent-form-section";
+import { useAgentForm, type AgentFormProps } from "./builder/use-agent-form";
+import { FormHeader } from "./builder/form-header";
+import { Card } from "./components/ui/card";
+
+export function AgentEdit({ agent, onExit, ...actions }: AgentFormProps & { agent: SavedAgent }) {
+  const sections = useRef<Partial<Record<EditSection, HTMLElement>>>({});
+  const form = useAgentForm({ ...actions, onExit, initial: agent, onInvalid: (id) => {
+    const section = sections.current[id];
+    section?.scrollIntoView({ block: "start" });
+    section?.focus({ preventScroll: true });
+  } });
+  return <div className="builder">
+    <FormHeader title={S.profile.edit} description={S.edit.description} saveLabel={S.edit.save} form={form} onExit={onExit} />
+    <Card className="panel edit-sections">
+      {EDIT_SECTIONS.map((id) => <section key={id} ref={(element) => { if (element) sections.current[id] = element; }}
+        className="form" aria-labelledby={`edit-${id}`} tabIndex={-1}>
+        <h2 id={`edit-${id}`}>{S.builder.sections[id]}</h2>
+        <AgentFormSection id={id} form={form} />
+      </section>)}
+    </Card>
+  </div>;
+}

@@ -1,4 +1,5 @@
 import { useId, type ComponentProps, type ReactElement, type ReactNode } from "react";
+import { cn } from "./lib/utils";
 import { Slot } from "radix-ui";
 import { Checkbox } from "./components/ui/checkbox";
 import { Label } from "./components/ui/label";
@@ -7,8 +8,8 @@ export function EmptyState({ children }: { children: ReactNode }) {
   return <div className="empty-state">{children}</div>;
 }
 
-export function Hint({ children, error = false, id }: { children: ReactNode; error?: boolean; id?: string }) {
-  return <p id={id} className={error ? "error" : "hint"} role={error ? "alert" : undefined}>{children}</p>;
+export function Hint({ children, error = false, className, ...props }: ComponentProps<"p"> & { error?: boolean }) {
+  return <p {...props} className={cn(error ? "error" : "hint", className)} role={error ? "alert" : undefined}>{children}</p>;
 }
 
 export function Field({ label, hint, error, children }: { label: string; hint?: string; error?: string | null; children: ReactElement }) {
@@ -26,10 +27,10 @@ export function NativeSelect(props: ComponentProps<"select">) {
   return <select {...props} className="native-select" />;
 }
 
-export function CheckRow({ label, checked, onCheckedChange }: { label: string; checked: boolean; onCheckedChange: (checked: boolean) => void }) {
+export function CheckRow({ label, checked, onCheckedChange, disabled = false }: { label: string; checked: boolean; onCheckedChange?: (checked: boolean) => void; disabled?: boolean }) {
   const id = useId();
   return <Label htmlFor={id} className="check-row">
-    <Checkbox id={id} checked={checked} onCheckedChange={(value) => onCheckedChange(value === true)} />
+    <Checkbox id={id} checked={checked} disabled={disabled} onCheckedChange={(value) => onCheckedChange?.(value === true)} />
     <span>{label}</span>
   </Label>;
 }
