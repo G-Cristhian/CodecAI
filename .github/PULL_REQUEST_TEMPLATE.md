@@ -13,16 +13,6 @@
 - Typecheck: <!-- 0 errors / x errors -->
 - Build: <!-- ok / failed -->
 
-## Quality checklist
-
-- [ ] Code review skill ran
-- [ ] Simplify skill ran
-- [ ] PR description through humanizer
-- [ ] No Co-Authored-By in any commit
-- [ ] Commits under Cristhian Gutierrez-Cortes <G.Cristhian@outlook.com>
-- [ ] No "CodecAI" strings left (use Loom)
-- [ ] UI text changes went into `src/strings.ts`, not hardcoded
-
 ## Visual check (Cristhian)
 
 <!-- Steps to verify this works in the running app.
