@@ -8,5 +8,9 @@ const bridge: LoomBridge = {
     save: (agent, apiKey) => ipcRenderer.invoke("agents:save", agent, apiKey),
     delete: (id) => ipcRenderer.invoke("agents:delete", id),
   },
+  projects: {
+    list: () => ipcRenderer.invoke("projects:list"),
+    create: (input) => ipcRenderer.invoke("projects:create", input),
+  },
 };
 contextBridge.exposeInMainWorld("loom", bridge);

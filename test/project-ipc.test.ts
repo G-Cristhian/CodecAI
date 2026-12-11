@@ -1,0 +1,49 @@
+import { expect, it, vi } from "vitest";
+import { StorageError } from "../src/storage-result.js";
+import { ipcFixture, savedAgent } from "./agent-fixtures.js";
+
+const input = { type: "code", name: "App" } as const;
+function fixture() {
+  const project = { ...input, id: "app", createdAt: "2026-01-01T00:00:00.000Z", additionalContext: "" };
+  const store = { list: vi.fn(async () => [project]), create: vi.fn(async () => project) };
+  const agents = { list: vi.fn(async () => []), save: vi.fn(async () => savedAgent()), delete: vi.fn(async () => {}) };
+  return { ...ipcFixture(agents, store), project, store };
+}
+
+it("passes project list and create calls from the trusted main frame", async () => {
+  const f = fixture();
+  expect(await f.invoke("projects:list")).toEqual({ ok: true, value: [f.project] });
+  expect(await f.invoke("projects:create", input)).toEqual({ ok: true, value: f.project });
+  expect(f.store.create).toHaveBeenCalledExactlyOnceWith(input);
+});
+
+it.each(["unknown", "subframe", "missing", "destroyed"])("rejects a project call from a %s sender", async (kind) => {
+  const f = fixture();
+  if (kind === "unknown") Object.assign(f.event, { sender: {} });
+  if (kind === "subframe") Object.assign(f.event, { senderFrame: { ...f.frame } });
+  if (kind === "missing") Object.assign(f.event, { senderFrame: null });
+  if (kind === "destroyed") f.contents.isDestroyed.mockReturnValue(true);
+  expect(await f.invoke("projects:list")).toEqual({ ok: false, code: "invalid" });
+  expect(await f.invoke("projects:create", input)).toEqual({ ok: false, code: "invalid" });
+  expect(f.store.list).not.toHaveBeenCalled();
+  expect(f.store.create).not.toHaveBeenCalled();
+});
+
+it("rejects wrong argument counts before calling the project store", async () => {
+  const f = fixture();
+  for (const [channel, args] of [["list", ["extra"]], ["create", []], ["create", [input, "extra"]]] as const) {
+    expect(await f.invoke(`projects:${channel}`, ...args)).toEqual({ ok: false, code: "invalid" });
+  }
+  expect(f.store.list).not.toHaveBeenCalled();
+  expect(f.store.create).not.toHaveBeenCalled();
+});
+
+it.each(["storage", "invalid", "unexpected"])("returns safe project errors for %s failures", async (code) => {
+  const f = fixture();
+  const error = code === "unexpected" ? new Error("Private file path") : new StorageError(code as "storage" | "invalid");
+  f.store.create.mockRejectedValue(error);
+  f.store.list.mockRejectedValue(error);
+  const expected = { ok: false, code: code === "unexpected" ? "storage" : code };
+  expect(await f.invoke("projects:create", input)).toEqual(expected);
+  expect(await f.invoke("projects:list")).toEqual(expected);
+});

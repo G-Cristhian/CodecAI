@@ -8,11 +8,15 @@ import { Badge } from "./components/ui/badge";
 import { AgentBuilder } from "./agent-builder";
 import { AgentEdit } from "./agent-edit";
 import { AgentProfile } from "./agent-profile";
+import { ProjectCreator } from "./project-creator";
+import { ProjectList } from "./project-list";
+import { createProject, listProjects } from "./lib/project-store";
+import { compareProjects, type ProjectInput, type SavedProject } from "../../src/projects/project.js";
 import { deleteAgent, listAgents, saveAgent } from "./lib/agent-store";
 import type { AgentInput, SavedAgent } from "../../src/agents/agent.js";
 import { modelLabel } from "../../src/agents/agent-data.js";
 import { useTheme } from "./lib/theme";
-import { NEW_AGENT_ROUTE, agentPath, parseAgentRoute, useHashRouter } from "./lib/hash-router";
+import { NEW_AGENT_ROUTE, NEW_PROJECT_ROUTE, agentPath, parseAgentRoute, useHashRouter } from "./lib/hash-router";
 import { Dialog, DialogClose, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from "./components/ui/dialog";
 import { EmptyState, Hint } from "./shared";
 
@@ -28,6 +32,8 @@ export function App() {
   const [theme, setTheme] = useTheme();
   const router = useHashRouter();
   const [agents, setAgents] = useState<SavedAgent[]>([]);
+  const [projects, setProjects] = useState<SavedProject[]>([]);
+  const [projectLoadError, setProjectLoadError] = useState(false);
   const [loading, setLoading] = useState(true);
   const [loadError, setLoadError] = useState(false);
   const [pendingDelete, setPendingDelete] = useState<SavedAgent | null>(null);
@@ -40,6 +46,18 @@ export function App() {
     }).catch(() => {
       if (!cancelled) setLoadError(true);
     }).finally(() => { if (!cancelled) setLoading(false); });
+    return () => { cancelled = true; };
+  }, []);
+
+  useEffect(() => {
+    let cancelled = false;
+    void listProjects().then((saved) => {
+      if (!cancelled) setProjects((current) => [
+        ...saved, ...current.filter((project) => !saved.some((loaded) => loaded.id === project.id)),
+      ].sort(compareProjects));
+    }).catch(() => {
+      if (!cancelled) setProjectLoadError(true);
+    });
     return () => { cancelled = true; };
   }, []);
 
@@ -67,10 +85,17 @@ export function App() {
   }
   const onDirtyChange = useCallback((dirty: boolean) => { router.dirty.current = dirty; }, [router.dirty]);
 
+  async function persistProject(input: ProjectInput) {
+    const saved = await createProject(input);
+    setProjects((current) => [...current.filter((project) => project.id !== saved.id), saved].sort(compareProjects));
+  }
+
   let content: ReactNode;
   if (router.route === NEW_AGENT_ROUTE) {
     content = <AgentBuilder onDirtyChange={onDirtyChange} onSave={persistAgent}
       onExit={() => router.leave("#/")} />;
+  } else if (router.route === NEW_PROJECT_ROUTE) {
+    content = <ProjectCreator onDirtyChange={onDirtyChange} onSave={persistProject} onExit={() => router.leave("#/")} />;
   } else if (agentRoute && !activeAgent) {
     content = <Card className="panel"><EmptyState><p>{loading ? S.profile.loading : S.profile.notFound}</p>
       {!loading && <Button asChild variant="outline"><a href="#/">{S.profile.home}</a></Button>}
@@ -99,13 +124,13 @@ export function App() {
         </Card>
       </section>}
       {router.route !== "#/agents" && <section aria-labelledby="projects-title">
-        <Card className="gap-0 p-5">
+        <Card className="gap-4 p-5">
           <h1 id="projects-title">{S.nav.projects}</h1>
-          <EmptyState>
+          {projects.length ? <ProjectList projects={projects} /> : <EmptyState>
             <Folder aria-hidden="true" className="empty-icon" />
             <p>{S.home.noProjects}</p>
-            <Button type="button"><Plus aria-hidden="true" />{S.home.newProject}</Button>
-          </EmptyState>
+          </EmptyState>}
+          <Button asChild className="self-start"><a href={NEW_PROJECT_ROUTE}><Plus aria-hidden="true" />{S.home.newProject}</a></Button>
         </Card>
       </section>}
     </>;
@@ -141,6 +166,10 @@ export function App() {
             </li>)}
           </ul>
         </section>}
+        {projects.length > 0 && <section className="sidebar-library" aria-labelledby="sidebar-projects-title">
+          <h2 id="sidebar-projects-title">{S.nav.projects}</h2>
+          <ProjectList projects={projects} />
+        </section>}
         <ToggleGroup.Root
           type="single"
           value={theme}
@@ -159,6 +188,7 @@ export function App() {
       </aside>
       <main className="page-content">
         {loadError && <Hint error>{S.library.loadError}</Hint>}
+        {projectLoadError && <Hint error>{S.projects.loadError}</Hint>}
         {content}
         <Dialog open={pendingDelete !== null} onOpenChange={(open) => { if (!open && !deleting) setPendingDelete(null); }}>
           <DialogContent className="confirm-dialog">

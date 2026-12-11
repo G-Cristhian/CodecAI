@@ -18,7 +18,7 @@ afterEach(() => {
   document.documentElement.removeAttribute("data-theme");
 });
 
-it("shows both home sections and opens New Agent while New Project remains a placeholder", async () => {
+it("shows both home sections with creation links and opens New Agent", async () => {
   const user = userEvent.setup();
   render(createElement(App));
   const nav = within(screen.getByRole("navigation"));
@@ -32,7 +32,7 @@ it("shows both home sections and opens New Agent while New Project remains a pla
   expect(agents.getByText(S.home.noAgents)).toBeTruthy();
   expect(projects.getByText(S.home.noProjects)).toBeTruthy();
 
-  await user.click(projects.getByRole("button", { name: S.home.newProject }));
+  expect(projects.getByRole("link", { name: S.home.newProject }).getAttribute("href")).toBe("#/new-project");
   await user.click(agents.getByRole("link", { name: S.home.newAgent }));
   expect(screen.getByRole("heading", { name: S.builder.title })).toBeTruthy();
   expect(location.hash).toBe(NEW_AGENT_ROUTE);

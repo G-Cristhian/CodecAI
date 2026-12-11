@@ -1,4 +1,4 @@
-import { hasControlCharacters } from "../text-validation.js";
+import { hasControlCharacters, nameSlug } from "../text-validation.js";
 export { hasControlCharacters } from "../text-validation.js";
 import { AGENT_COLORS, BACKENDS, SKILLS, type BackendId } from "./agent-data.js";
 import { agentDraft, createAgentDraft, type Agent, type AgentInput } from "./agent.js";
@@ -59,8 +59,7 @@ export function validAgentId(value: unknown): value is string {
 }
 
 export function agentSlug(name: string): string {
-  return name.toLowerCase().replace(/\s+/g, "-").replace(/[^a-z0-9-]/g, "")
-    .replace(/-+/g, "-").replace(/^-/, "").slice(0, 64).replace(/-$/, "") || "agent";
+  return nameSlug(name, "agent");
 }
 
 function sameShape(value: unknown, expected: unknown): boolean {

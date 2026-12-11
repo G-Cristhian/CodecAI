@@ -22,6 +22,27 @@ export const S = {
     newProject: "New Project",
   },
   theme: { label: "Theme", auto: "Auto", light: "Light", dark: "Dark" },
+  projects: {
+    description: "Choose a type, then add your project details.",
+    type: "Project type", save: "Save Project", cancel: "Cancel",
+    nameError: "Enter a name before saving your project.",
+    invalidError: "Check your project fields and try again.",
+    saveError: "Your project could not be saved. Check that the app can write to its data folder and try again.",
+    loadError: "Your projects could not be loaded. Close the app and try again.",
+    optional: "Not set",
+    types: { code: "Code", academic: "Academic", research: "Research", writing: "Writing", other: "Other" },
+    summaries: {
+      code: "A code project.", academic: "An academic project.", research: "A research project.",
+      writing: "A writing project.", other: "A general project.",
+    },
+    fields: {
+      name: "Name", description: "Description", framework: "Language or framework", repoUrl: "GitHub repo URL",
+      localPath: "Local path", course: "Course name", institution: "Institution", dueDate: "Due date",
+      brief: "Assignment brief", canvasUrl: "Canvas URL", question: "Research question", sources: "Key sources",
+      writingType: "Writing type", audience: "Target audience", additionalContext: "Additional context",
+    },
+    writingTypes: { docs: "Docs", blog: "Blog", report: "Report", other: "Other" },
+  },
   library: {
     saved: "Your saved agents are in the sidebar.", noRole: "No role has been set.",
     loadError: "Your agent library could not be loaded. Close the app and try again.",

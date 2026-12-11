@@ -1,14 +1,5 @@
-import { S } from "../../../src/strings.js";
 import type { SavedAgent, AgentInput } from "../../../src/agents/agent.js";
-import { AgentStorageError, type AgentResult } from "../../../src/agents/bridge.js";
-
-async function request<T>(invoke: () => Promise<AgentResult<T>>): Promise<T> {
-  let result: AgentResult<T>;
-  try { result = await invoke(); }
-  catch { throw new Error(S.common.error); }
-  if (!result.ok) throw new AgentStorageError(result.code);
-  return result.value;
-}
+import { request } from "./bridge-request";
 
 export function listAgents(): Promise<SavedAgent[]> {
   return request(() => window.loom.agents.list());

@@ -1,14 +1,9 @@
 import type { SavedAgent, AgentInput } from "./agent.js";
+import type { ProjectBridge } from "../projects/bridge.js";
+import type { StorageResult as AgentResult } from "../storage-result.js";
 
-export type AgentErrorCode = "storage" | "keychain" | "invalid";
-export class AgentStorageError extends Error {
-  constructor(public readonly code: AgentErrorCode) {
-    super(code);
-    this.name = "AgentStorageError";
-  }
-}
-
-export type AgentResult<T> = { ok: true; value: T } | { ok: false; code: AgentErrorCode };
+export { StorageError as AgentStorageError } from "../storage-result.js";
+export type { StorageErrorCode as AgentErrorCode, StorageResult as AgentResult } from "../storage-result.js";
 
 export interface AgentBridge {
   list(): Promise<AgentResult<SavedAgent[]>>;
@@ -16,4 +11,4 @@ export interface AgentBridge {
   delete(id: string): Promise<AgentResult<void>>;
 }
 
-export interface LoomBridge { agents: AgentBridge }
+export interface LoomBridge { agents: AgentBridge; projects: ProjectBridge }

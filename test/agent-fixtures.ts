@@ -5,6 +5,7 @@ import { vi } from "vitest";
 import { agentDraft, createAgentDraft, type Agent, type AgentDraft, type SavedAgent } from "../src/agents/agent.js";
 import type { AgentResult } from "../src/agents/bridge.js";
 import { registerAgentHandlers } from "../src/agent-ipc.js";
+import { registerProjectHandlers } from "../src/project-ipc.js";
 import { NEW_AGENT_ROUTE } from "../ui/src/lib/hash-router";
 import type { Keychain } from "../src/keychain.js";
 
@@ -45,7 +46,7 @@ export function fakeKeychain() {
   } satisfies Keychain;
 }
 
-export function ipcFixture(store: Parameters<typeof registerAgentHandlers>[2]) {
+export function ipcFixture(store: Parameters<typeof registerAgentHandlers>[2], projects?: Parameters<typeof registerProjectHandlers>[2]) {
   const page = "file:///test-app/ui/index.html";
   const frame = { url: page + NEW_AGENT_ROUTE };
   const contents = { isDestroyed: vi.fn(() => false), mainFrame: frame };
@@ -53,6 +54,7 @@ export function ipcFixture(store: Parameters<typeof registerAgentHandlers>[2]) {
   const handlers = new Map<string, (event: IpcMainInvokeEvent, ...args: unknown[]) => unknown>();
   const ipcMain = { handle: vi.fn((channel, handler) => { handlers.set(channel, handler); }) };
   registerAgentHandlers(ipcMain, contents as unknown as WebContents, store);
+  if (projects) registerProjectHandlers(ipcMain, contents as unknown as WebContents, projects);
   const invoke = async <T = unknown>(channel: string, ...args: unknown[]): Promise<AgentResult<T>> =>
     handlers.get(channel)!(event, ...args) as Promise<AgentResult<T>>;
   return { page, frame, contents, event, handlers, ipcMain, invoke };
