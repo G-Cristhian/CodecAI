@@ -13,6 +13,9 @@ import type { AgentBridge } from "../src/agents/bridge.js";
 import { ProjectFileStore } from "../src/project-files.js";
 import type { ProjectInput, SavedProject } from "../src/projects/project.js";
 import type { ProjectBridge } from "../src/projects/bridge.js";
+import { TeamFileStore } from "../src/team-files.js";
+import type { TeamInput, SavedTeam } from "../src/teams/team.js";
+import type { TeamBridge } from "../src/teams/bridge.js";
 import { fakeKeychain, ipcFixture } from "./agent-fixtures.js";
 
 const roots: string[] = [];
@@ -20,7 +23,7 @@ afterEach(async () => {
   await Promise.all(roots.splice(0).map((root) => fs.rm(root, { recursive: true, force: true })));
 });
 
-export async function installFakeBridge(initial: Agent[] = [], initialProjects: ProjectInput[] = []) {
+export async function installFakeBridge(initial: Agent[] = [], initialProjects: ProjectInput[] = [], initialTeams: TeamInput[] = []) {
   const root = await fs.mkdtemp(join(tmpdir(), "loom-renderer-"));
   roots.push(root);
   const keychain = fakeKeychain();
@@ -30,7 +33,10 @@ export async function installFakeBridge(initial: Agent[] = [], initialProjects: 
   const projectStore = new ProjectFileStore(root);
   await projectStore.initialize();
   for (const project of initialProjects) await projectStore.create(project);
-  const { invoke } = ipcFixture(store, projectStore);
+  const teamStore = new TeamFileStore(root, (id) => store.has(id));
+  await teamStore.initialize();
+  for (const team of initialTeams) await teamStore.create(team);
+  const { invoke } = ipcFixture(store, projectStore, teamStore);
   const bridge = {
     list: vi.fn(() => invoke<SavedAgent[]>("agents:list")),
     save: vi.fn((input: AgentInput, apiKey?: string) => invoke<SavedAgent>("agents:save", input, apiKey)),
@@ -40,8 +46,12 @@ export async function installFakeBridge(initial: Agent[] = [], initialProjects: 
     list: vi.fn(() => invoke<SavedProject[]>("projects:list")),
     create: vi.fn((input: ProjectInput) => invoke<SavedProject>("projects:create", input)),
   } satisfies ProjectBridge;
-  window.loom = { agents: bridge, projects };
-  return { ...bridge, projects, projectStore, root, store, keychain };
+  const teams = {
+    list: vi.fn(() => invoke<SavedTeam[]>("teams:list")),
+    create: vi.fn((input: TeamInput) => invoke<SavedTeam>("teams:create", input)),
+  } satisfies TeamBridge;
+  window.loom = { agents: bridge, projects, teams };
+  return { ...bridge, projects, projectStore, teams, teamStore, root, store, keychain };
 }
 
 export function textbox(name: string) { return screen.getByRole("textbox", { name }) as HTMLInputElement; }

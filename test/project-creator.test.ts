@@ -6,7 +6,8 @@ import { afterEach, expect, it, vi } from "vitest";
 import { App } from "../ui/src/App";
 import { NEW_PROJECT_ROUTE } from "../ui/src/lib/hash-router";
 import { S } from "../src/strings.js";
-import { PROJECT_TYPE_IDS, type SavedProject } from "../src/projects/project.js";
+import type { SavedProject } from "../src/projects/project.js";
+import { ITEM_TYPE_IDS } from "../src/item-types.js";
 import type { StorageResult } from "../src/storage-result.js";
 import { deferred, savedAgent } from "./agent-fixtures.js";
 import { installFakeBridge, select, textbox } from "./fake-bridge.js";
@@ -35,12 +36,12 @@ it.each(["#/", "#/projects"])("opens the creator from %s with only the five-opti
   const group = within(screen.getByRole("radiogroup", { name: S.projects.type }));
   expect(group.getAllByRole("radio")).toHaveLength(5);
   expect(screen.queryByRole("textbox")).toBeNull();
-  const first = group.getByRole("radio", { name: S.projects.types.code });
+  const first = group.getByRole("radio", { name: S.types.code });
   first.focus();
   await user.keyboard(" ");
   expect(first.getAttribute("aria-checked")).toBe("true");
   await user.keyboard("{ArrowRight>}");
-  await waitFor(() => expect(group.getByRole("radio", { name: S.projects.types.academic }).getAttribute("aria-checked")).toBe("true"));
+  await waitFor(() => expect(group.getByRole("radio", { name: S.types.academic }).getAttribute("aria-checked")).toBe("true"));
   await user.keyboard("{/ArrowRight}");
   expect(screen.getByLabelText(S.projects.fields.dueDate).getAttribute("type")).toBe("date");
   expect(bridge.projects.create).not.toHaveBeenCalled();
@@ -55,14 +56,14 @@ it("shows the correct fields for every type and keeps common values when switchi
     writing: ["Name", "Writing type", "Target audience", "Description", "Additional context"],
     other: ["Name", "Description", "Additional context"],
   };
-  await user.click(screen.getByRole("radio", { name: S.projects.types.code }));
+  await user.click(screen.getByRole("radio", { name: S.types.code }));
   await user.type(textbox(S.projects.fields.name), "Shared name");
   await user.type(textbox(S.projects.fields.description), "Shared description");
   await user.type(textbox(S.projects.fields.additionalContext), "Shared context");
   expect(textbox(S.projects.fields.localPath).type).toBe("text");
   expect(textbox(S.projects.fields.repoUrl).type).toBe("text");
-  for (const type of PROJECT_TYPE_IDS) {
-    await user.click(screen.getByRole("radio", { name: S.projects.types[type] }));
+  for (const type of ITEM_TYPE_IDS) {
+    await user.click(screen.getByRole("radio", { name: S.types[type] }));
     expect([...document.querySelectorAll(".field label")].map((label) => label.textContent)).toEqual(expected[type]);
     expect(textbox(S.projects.fields.name).value).toBe("Shared name");
     expect(textbox(S.projects.fields.additionalContext).value).toBe("Shared context");
@@ -73,7 +74,7 @@ it("shows the correct fields for every type and keeps common values when switchi
 
 it("shows an inline error and focuses the name without calling the bridge", async () => {
   const { user, bridge } = await openCreator();
-  await user.click(screen.getByRole("radio", { name: S.projects.types.other }));
+  await user.click(screen.getByRole("radio", { name: S.types.other }));
   await user.type(textbox(S.projects.fields.name), "   ");
   await user.click(screen.getByRole("button", { name: S.projects.save }));
   expect(screen.getByRole("alert").textContent).toBe(S.projects.nameError);
@@ -88,11 +89,11 @@ it("shows an inline error and focuses the name without calling the bridge", asyn
 
 it("saves only selected-type fields and returns home with one sidebar card and a hint", async () => {
   const { user, bridge } = await openCreator();
-  await user.click(screen.getByRole("radio", { name: S.projects.types.code }));
+  await user.click(screen.getByRole("radio", { name: S.types.code }));
   await user.type(textbox(S.projects.fields.name), "  First project  ");
   await user.type(textbox(S.projects.fields.framework), "Do not save this");
   await user.type(textbox(S.projects.fields.description), "  Shared brief  ");
-  await user.click(screen.getByRole("radio", { name: S.projects.types.writing }));
+  await user.click(screen.getByRole("radio", { name: S.types.writing }));
   await user.selectOptions(select(S.projects.fields.writingType), "blog");
   await user.click(screen.getByRole("button", { name: S.projects.save }));
   await waitFor(() => expect(location.hash).toBe("#/"));
@@ -112,7 +113,7 @@ it("saves only selected-type fields and returns home with one sidebar card and a
 
 it.each(["storage", "invalid", "keychain", "rejection"] as const)("keeps the form and input on a bridge %s failure, then allows retry", async (kind) => {
   const { user, bridge } = await openCreator();
-  await user.click(screen.getByRole("radio", { name: S.projects.types.other }));
+  await user.click(screen.getByRole("radio", { name: S.types.other }));
   await user.type(textbox(S.projects.fields.name), "Keep my draft");
   const log = vi.spyOn(console, "error").mockImplementation(() => {});
   if (kind === "rejection") bridge.projects.create.mockRejectedValueOnce(new Error("Private details"));
@@ -132,7 +133,7 @@ it.each(["storage", "invalid", "keychain", "rejection"] as const)("keeps the for
 
 it("cancels a filled form without saving or showing a prompt", async () => {
   const { user, bridge } = await openCreator();
-  await user.click(screen.getByRole("radio", { name: S.projects.types.code }));
+  await user.click(screen.getByRole("radio", { name: S.types.code }));
   await user.type(textbox(S.projects.fields.name), "Discard me");
   await user.click(screen.getByRole("button", { name: S.builder.cancel }));
   expect(location.hash).toBe("#/");
@@ -143,7 +144,7 @@ it("cancels a filled form without saving or showing a prompt", async () => {
 
 it("uses the existing unsaved prompt for sidebar navigation and clears it on discard", async () => {
   const { user, bridge } = await openCreator();
-  await user.click(screen.getByRole("radio", { name: S.projects.types.research }));
+  await user.click(screen.getByRole("radio", { name: S.types.research }));
   await user.type(textbox(S.projects.fields.name), "Unsaved research");
   await user.click(screen.getByRole("link", { name: S.nav.projects }));
   expect(await screen.findByRole("dialog", { name: S.builder.leaveTitle })).toBeTruthy();
@@ -162,13 +163,13 @@ it("uses the existing unsaved prompt for sidebar navigation and clears it on dis
 
 it.each(["type only", "whitespace", "cleared"])("leaves a %s draft without an unsaved prompt", async (kind) => {
   const { user, bridge } = await openCreator();
-  await user.click(screen.getByRole("radio", { name: S.projects.types.code }));
+  await user.click(screen.getByRole("radio", { name: S.types.code }));
   if (kind === "whitespace") await user.type(textbox(S.projects.fields.description), "  {Enter}  ");
   if (kind === "cleared") {
     await user.type(textbox(S.projects.fields.framework), "TypeScript");
     await user.clear(textbox(S.projects.fields.framework));
   }
-  await user.click(screen.getByRole("radio", { name: S.projects.types.other }));
+  await user.click(screen.getByRole("radio", { name: S.types.other }));
   expect(screen.queryByRole("dialog")).toBeNull();
   await user.click(screen.getByRole("link", { name: S.nav.projects }));
   expect(location.hash).toBe("#/projects");
@@ -178,23 +179,23 @@ it.each(["type only", "whitespace", "cleared"])("leaves a %s draft without an un
 
 it("prompts after typing an optional field even when switching to a type without it", async () => {
   const { user } = await openCreator();
-  await user.click(screen.getByRole("radio", { name: S.projects.types.code }));
+  await user.click(screen.getByRole("radio", { name: S.types.code }));
   await user.type(textbox(S.projects.fields.framework), "TypeScript");
-  await user.click(screen.getByRole("radio", { name: S.projects.types.other }));
+  await user.click(screen.getByRole("radio", { name: S.types.other }));
   expect(screen.queryByRole("dialog")).toBeNull();
   await user.click(screen.getByRole("link", { name: S.nav.projects }));
   expect(await screen.findByRole("dialog", { name: S.builder.leaveTitle })).toBeTruthy();
 });
 
 it("loads projects with type badges below agents on startup, using non-link items", async () => {
-  const bridge = await installFakeBridge([savedAgent()], PROJECT_TYPE_IDS.map((type) => ({ type, name: `${type} sample` })));
+  const bridge = await installFakeBridge([savedAgent()], ITEM_TYPE_IDS.map((type) => ({ type, name: `${type} sample` })));
   render(createElement(App));
   const sidebar = within(screen.getByRole("complementary"));
   const projects = within(await sidebar.findByRole("region", { name: S.nav.projects }));
-  for (const type of PROJECT_TYPE_IDS) {
+  for (const type of ITEM_TYPE_IDS) {
     const heading = projects.getByRole("heading", { name: `${type} sample` });
     expect(heading.closest("a")).toBeNull();
-    expect(within(heading.closest("li")!).getByText(S.projects.types[type])).toBeTruthy();
+    expect(within(heading.closest("li")!).getByText(S.types[type])).toBeTruthy();
   }
   expect(await sidebar.findByRole("heading", { name: "Ada" })).toBeTruthy();
   expect(sidebar.getAllByRole("region").map((region) => region.getAttribute("aria-labelledby"))).toEqual(["sidebar-library-title", "sidebar-projects-title"]);
@@ -217,7 +218,7 @@ it("retains a newly saved project when the startup list finishes later", async (
   const user = userEvent.setup();
   history.replaceState(null, "", NEW_PROJECT_ROUTE);
   render(createElement(App));
-  await user.click(screen.getByRole("radio", { name: S.projects.types.other }));
+  await user.click(screen.getByRole("radio", { name: S.types.other }));
   await user.type(textbox(S.projects.fields.name), "Keep the new project");
   await user.click(screen.getByRole("button", { name: S.projects.save }));
   await waitFor(() => expect(location.hash).toBe("#/"));
@@ -229,7 +230,7 @@ it("blocks duplicate saves and keeps a new draft open when an earlier save finis
   const { user, bridge } = await openCreator();
   const saving = deferred<StorageResult<SavedProject>>();
   bridge.projects.create.mockReturnValueOnce(saving.promise);
-  await user.click(screen.getByRole("radio", { name: S.projects.types.other }));
+  await user.click(screen.getByRole("radio", { name: S.types.other }));
   await user.type(textbox(S.projects.fields.name), "Earlier draft");
   const save = screen.getByRole("button", { name: S.projects.save });
   await user.dblClick(save);
@@ -239,7 +240,7 @@ it("blocks duplicate saves and keeps a new draft open when an earlier save finis
   await screen.findByRole("dialog", { name: S.builder.leaveTitle });
   await user.click(screen.getByRole("button", { name: S.builder.discard }));
   await user.click(screen.getByRole("link", { name: S.home.newProject }));
-  await user.click(screen.getByRole("radio", { name: S.projects.types.code }));
+  await user.click(screen.getByRole("radio", { name: S.types.code }));
   await user.type(textbox(S.projects.fields.name), "New draft");
   await act(async () => {
     saving.resolve({ ok: true, value: await bridge.projectStore.create({ type: "other", name: "Earlier draft" }) });
@@ -257,8 +258,8 @@ it("takes all creator labels and messages from strings.ts", async () => {
     else if (value && typeof value === "object") Object.values(value).forEach(collect);
   }
   collect(S);
-  for (const type of PROJECT_TYPE_IDS) {
-    await user.click(screen.getByRole("radio", { name: S.projects.types[type] }));
+  for (const type of ITEM_TYPE_IDS) {
+    await user.click(screen.getByRole("radio", { name: S.types[type] }));
     await user.click(screen.getByRole("button", { name: S.projects.save }));
     const walker = document.createTreeWalker(document.body, NodeFilter.SHOW_TEXT);
     let node;

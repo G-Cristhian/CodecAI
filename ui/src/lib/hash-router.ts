@@ -4,6 +4,7 @@ const currentRoute = () => location.hash || "#/";
 
 export const NEW_AGENT_ROUTE = "#/new-agent";
 export const NEW_PROJECT_ROUTE = "#/new-project";
+export const NEW_TEAM_ROUTE = "#/new-team";
 
 export function agentPath(id: string, editing = false): string {
   return `#/agents/${id}${editing ? "/edit" : ""}`;

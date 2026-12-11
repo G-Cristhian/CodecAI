@@ -4,6 +4,8 @@ import { AgentFileStore } from "./agent-files.js";
 import { registerAgentHandlers } from "./agent-ipc.js";
 import { ProjectFileStore } from "./project-files.js";
 import { registerProjectHandlers } from "./project-ipc.js";
+import { TeamFileStore } from "./team-files.js";
+import { registerTeamHandlers } from "./team-ipc.js";
 import { createSystemKeychain } from "./keychain.js";
 import { S } from "./strings.js";
 
@@ -32,7 +34,8 @@ export async function runDesktop({ app, BrowserWindow, Menu, dialog, ipcMain }: 
     const root = app.getPath("userData");
     const store = new AgentFileStore(root, createSystemKeychain());
     const projects = new ProjectFileStore(root);
-    await Promise.all([store.initialize(), projects.initialize()]);
+    const teams = new TeamFileStore(root, (id) => store.has(id));
+    await Promise.all([store.initialize(), projects.initialize(), teams.initialize()]);
     Menu.setApplicationMenu(null);
     window = new BrowserWindow({
       title: S.app.name,
@@ -52,6 +55,7 @@ export async function runDesktop({ app, BrowserWindow, Menu, dialog, ipcMain }: 
     const page = new URL("./ui/index.html", import.meta.url);
     registerAgentHandlers(ipcMain, window.webContents, store);
     registerProjectHandlers(ipcMain, window.webContents, projects);
+    registerTeamHandlers(ipcMain, window.webContents, teams);
     window.setMenu(null);
     window.on("page-title-updated", (event) => event.preventDefault());
     window.webContents.on("will-navigate", (event) => event.preventDefault());

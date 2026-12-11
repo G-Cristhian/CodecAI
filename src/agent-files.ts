@@ -3,7 +3,8 @@ import { dirname, join, sep } from "node:path";
 import { homedir } from "node:os";
 import { randomUUID } from "node:crypto";
 import type { Agent, SavedAgent } from "./agents/agent.js";
-import { agentSlug, record, recoverAgent, validAgentId, validAgentInput, validApiKey } from "./agents/agent-validation.js";
+import { agentSlug, record, recoverAgent, validAgentInput, validApiKey } from "./agents/agent-validation.js";
+import { validSlugId } from "./text-validation.js";
 import { configToHarness, harnessToConfig } from "./agents/harness-config.js";
 import { StorageError } from "./storage-result.js";
 import { SafeDirectory, TEMP_PREFIX, json, missing } from "./safe-directory.js";
@@ -34,12 +35,7 @@ export class AgentFileStore extends SafeDirectory {
   }
 
   async initialize(): Promise<void> {
-    for (const path of [this.root, this.agentsDirectory]) {
-      const info = await this.stat(path);
-      if (info && !info.isDirectory()) throw new StorageError("storage");
-      if (!info) await fs.mkdir(path, { recursive: true });
-    }
-    await this.sweepTemp(this.agentsDirectory);
+    await this.initializeDirectory(this.agentsDirectory);
   }
 
   private folder(id: string): string {
@@ -87,7 +83,7 @@ export class AgentFileStore extends SafeDirectory {
       if (!info) return [];
       if (!info.isDirectory()) throw new StorageError("storage");
       const entries = await fs.readdir(this.agentsDirectory, { withFileTypes: true });
-      const agents = await Promise.all(entries.filter((entry) => entry.isDirectory() && validAgentId(entry.name))
+      const agents = await Promise.all(entries.filter((entry) => entry.isDirectory() && validSlugId(entry.name))
         .map(async (entry) => {
           try { return await this.readAgent(entry.name); }
           catch { return null; }
@@ -95,6 +91,13 @@ export class AgentFileStore extends SafeDirectory {
       return agents.filter((agent): agent is SavedAgent => agent !== null)
         .sort((a, b) => Date.parse(a.createdAt) - Date.parse(b.createdAt) || a.id.localeCompare(b.id));
     });
+  }
+
+  async has(id: unknown): Promise<boolean> {
+    if (!validSlugId(id)) return false;
+    try {
+      return (await this.readAgent(id)) !== null;
+    } catch { return false; }
   }
 
   private files(agent: Agent): Record<string, string> {
@@ -175,9 +178,7 @@ export class AgentFileStore extends SafeDirectory {
         if (!updating) temporary = await fs.mkdtemp(join(this.agentsDirectory, TEMP_PREFIX));
         const destination = temporary ?? folder;
         const memory = join(destination, "memory");
-        const info = await this.stat(memory);
-        if (info && !info.isDirectory()) throw new StorageError("storage");
-        if (!info) await fs.mkdir(memory);
+        await this.ensureDirectory(memory);
         written = await this.writeFiles(destination, this.files(agent), current);
         if (temporary) {
           await this.stat(temporary);
@@ -209,7 +210,7 @@ export class AgentFileStore extends SafeDirectory {
   }
 
   async delete(id: unknown): Promise<void> {
-    if (!validAgentId(id)) throw new StorageError("invalid");
+    if (!validSlugId(id)) throw new StorageError("invalid");
     return this.queued(async () => {
       const folder = this.folder(id);
       const info = await this.stat(folder);

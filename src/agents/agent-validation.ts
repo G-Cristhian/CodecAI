@@ -1,4 +1,4 @@
-import { hasControlCharacters, nameSlug } from "../text-validation.js";
+import { hasControlCharacters, nameSlug, validSlugId } from "../text-validation.js";
 export { hasControlCharacters } from "../text-validation.js";
 import { AGENT_COLORS, BACKENDS, SKILLS, type BackendId } from "./agent-data.js";
 import { agentDraft, createAgentDraft, type Agent, type AgentInput } from "./agent.js";
@@ -54,10 +54,6 @@ export function recoverAgent(value: unknown): Agent | null {
   };
 }
 
-export function validAgentId(value: unknown): value is string {
-  return typeof value === "string" && value === value.trim() && /^[a-z0-9]+(?:-[a-z0-9]+)*$/.test(value);
-}
-
 export function agentSlug(name: string): string {
   return nameSlug(name, "agent");
 }
@@ -77,7 +73,7 @@ function sameShape(value: unknown, expected: unknown): boolean {
 export function validAgentInput(value: unknown): value is AgentInput {
   const saved = record(value);
   const updating = Object.hasOwn(saved, "id");
-  if (updating && !validAgentId(saved.id)) return false;
+  if (updating && !validSlugId(saved.id)) return false;
   const recovered = recoverAgent(updating ? saved : {
     ...saved, id: "agent", createdAt: new Date(0).toISOString(), hasApiKey: false,
   });

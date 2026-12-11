@@ -8,6 +8,7 @@ import { fileURLToPath } from "node:url";
 import { expect, it, vi } from "vitest";
 import { AgentFileStore } from "../src/agent-files.js";
 import { ProjectFileStore } from "../src/project-files.js";
+import { TeamFileStore } from "../src/team-files.js";
 import type { LoomBridge } from "../src/bridge.js";
 import { agentInput, draft, fakeKeychain, files, ipcFixture } from "./agent-fixtures.js";
 
@@ -19,7 +20,9 @@ it("runs a sandbox-compatible preload through the IPC handlers and a real file s
     await store.initialize();
     const projects = new ProjectFileStore(root);
     await projects.initialize();
-    const { invoke } = ipcFixture(store, projects);
+    const teams = new TeamFileStore(root, (id) => store.has(id));
+    await teams.initialize();
+    const { invoke } = ipcFixture(store, projects, teams);
     let bridge!: LoomBridge;
     const exposeInMainWorld = vi.fn((name, value) => { expect(name).toBe("loom"); bridge = value; });
     const require = vi.fn((name) => {
@@ -38,7 +41,7 @@ it("runs a sandbox-compatible preload through the IPC handlers and a real file s
     runInNewContext(compiled, { exports: {}, require });
     expect(require).toHaveBeenCalledExactlyOnceWith("electron");
     expect(exposeInMainWorld).toHaveBeenCalledOnce();
-    expect(Object.keys(bridge)).toEqual(["agents", "projects"]);
+    expect(Object.keys(bridge)).toEqual(["agents", "projects", "teams"]);
     expect(Object.keys(bridge.projects)).toEqual(["list", "create"]);
     expect(await bridge.projects.list()).toEqual({ ok: true, value: [] });
     const project = await bridge.projects.create({ type: "code", name: "Example" });
@@ -53,6 +56,13 @@ it("runs a sandbox-compatible preload through the IPC handlers and a real file s
     if (!saved.ok) throw new Error("Save failed");
     expect(saved.value.id).toBe("ada");
     expect(saved.value.hasApiKey).toBe(true);
+    expect(Object.keys(bridge.teams)).toEqual(["list", "create"]);
+    expect(await bridge.teams.list()).toEqual({ ok: true, value: [] });
+    const team = await bridge.teams.create({ name: "Builders", type: "code", members: [{ agentSlug: "ada", roleLabel: "Lead Dev" }] });
+    expect(team.ok).toBe(true);
+    if (!team.ok) throw new Error("Create failed");
+    expect(team.value.id).toBe("builders");
+    expect(await bridge.teams.list()).toEqual({ ok: true, value: [team.value] });
     expect(keychain.set).toHaveBeenCalledWith("ada", "secret-test-key");
     const date = new Date("2025-01-01T00:00:00.000Z");
     for (const file of files) await fs.utimes(join(root, "agents", "ada", file), date, date);

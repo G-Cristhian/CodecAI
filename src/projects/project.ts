@@ -1,4 +1,5 @@
 import { S } from "../strings.js";
+import type { ItemType } from "../item-types.js";
 
 type FieldKind = "text" | "multiline" | "date" | "select";
 export interface ProjectField {
@@ -31,25 +32,15 @@ export const PROJECT_TYPES = {
   research: ["name", "question", "description", "sources"],
   writing: ["name", "writingType", "audience", "description"],
   other: ["name", "description"],
-} as const satisfies Record<string, readonly (keyof typeof PROJECT_FIELDS)[]>;
+} as const satisfies Record<ItemType, readonly (keyof typeof PROJECT_FIELDS)[]>;
 
-export type ProjectType = keyof typeof PROJECT_TYPES;
+export type ProjectType = ItemType;
 export type ProjectFieldKey = keyof typeof PROJECT_FIELDS;
 export type ProjectInput = { type: ProjectType; name: string } & Partial<Record<ProjectFieldKey, string>>;
 export type NormalizedProject = ProjectInput & { additionalContext: string };
 export type Project = NormalizedProject & { createdAt: string };
 export type SavedProject = Project & { id: string };
 
-export const PROJECT_TYPE_IDS = Object.keys(PROJECT_TYPES) as ProjectType[];
-
-export function isProjectType(value: unknown): value is ProjectType {
-  return typeof value === "string" && Object.hasOwn(PROJECT_TYPES, value);
-}
-
 export function projectFields(type: ProjectType) {
   return [...PROJECT_TYPES[type], "additionalContext" as const].map((key) => PROJECT_FIELDS[key]);
-}
-
-export function compareProjects(a: SavedProject, b: SavedProject): number {
-  return a.createdAt.localeCompare(b.createdAt) || a.name.localeCompare(b.name);
 }

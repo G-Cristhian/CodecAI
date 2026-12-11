@@ -21,6 +21,20 @@ beforeEach(async () => {
 });
 afterEach(async () => { vi.restoreAllMocks(); vi.useRealTimers(); await fs.rm(root, { recursive: true, force: true }); });
 
+it("checks library membership and rejects invalid ids without reading files", async () => {
+  const agent = await store.save(draft());
+  const read = vi.spyOn(fs, "readFile");
+  for (const id of [undefined, null, 42, {}, "", "../ada", "Ada", "ada ", "a".repeat(65), "a".repeat(64) + "-word"]) {
+    await expect(store.has(id)).resolves.toBe(false);
+  }
+  expect(read).not.toHaveBeenCalled();
+  await expect(store.has("missing")).resolves.toBe(false);
+  await expect(store.has(agent.id)).resolves.toBe(true);
+  await fs.rm(path(agent.id, "backend.json"));
+  expect((await store.list()).map((saved) => saved.id)).toEqual([agent.id]);
+  await expect(store.has(agent.id)).resolves.toBe(true);
+});
+
 it("returns the newest of the six file mtimes without writing display metadata", async () => {
   vi.useFakeTimers({ toFake: ["Date"] });
   vi.setSystemTime(new Date("2026-12-11T12:00:00.000Z"));

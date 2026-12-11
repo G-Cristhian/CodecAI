@@ -1,11 +1,7 @@
 import { StorageError } from "../storage-result.js";
-import { hasControlCharacters } from "../text-validation.js";
-import { isProjectType, projectFields, type NormalizedProject, type Project } from "./project.js";
-
-export function validProjectId(value: string): boolean {
-  return !/[^a-z0-9-]|--|^-|-$/.test(value) && value.length > 0
-    && value.replace(/-(?:[2-9]|[1-9][0-9]+)$/, "").length <= 64;
-}
+import { fieldText, normalizeCreatedAt, object } from "../text-validation.js";
+import { isItemType } from "../item-types.js";
+import { projectFields, type NormalizedProject, type Project } from "./project.js";
 
 export function validDueDate(value: string): boolean {
   if (!value) return true;
@@ -16,17 +12,12 @@ export function validDueDate(value: string): boolean {
 
 /** Normalize only fields belonging to this type, including empty optional fields. */
 export function normalizeProject(input: unknown): NormalizedProject {
-  if (!input || typeof input !== "object" || Array.isArray(input)) throw new StorageError("invalid");
-  const value = input as Record<string, unknown>;
-  if (!isProjectType(value.type)) throw new StorageError("invalid");
+  const value = object(input);
+  if (!isItemType(value.type)) throw new StorageError("invalid");
   const fields = projectFields(value.type).map((field) => {
     const raw = value[field.key] === undefined ? "" : value[field.key];
-    if (typeof raw !== "string" || hasControlCharacters(field.kind === "multiline" ? raw.replace(/[\n\t]/g, "") : raw)) {
-      throw new StorageError("invalid");
-    }
-    const text = raw.trim();
-    if (text.length > field.maxLength || (field.required && !text)
-      || (field.kind === "date" && !validDueDate(text))
+    const text = fieldText(raw, field);
+    if ((field.kind === "date" && !validDueDate(text))
       || (field.options && text !== "" && !Object.hasOwn(field.options, text))) {
       throw new StorageError("invalid");
     }
@@ -37,8 +28,6 @@ export function normalizeProject(input: unknown): NormalizedProject {
 
 export function normalizeSavedProject(raw: unknown): Project {
   const { type, name, ...rest } = normalizeProject(raw);
-  const { createdAt } = raw as Record<string, unknown>;
-  if (typeof createdAt !== "string" || !Number.isFinite(Date.parse(createdAt))
-    || new Date(createdAt).toISOString() !== createdAt) throw new StorageError("invalid");
+  const createdAt = normalizeCreatedAt((raw as Record<string, unknown>).createdAt);
   return { type, name, createdAt, ...rest };
 }
