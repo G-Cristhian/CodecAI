@@ -245,7 +245,7 @@ it("simulates a response containing the prompt and the current harness without a
   expect(screen.getByRole("status", { name: S.preview.response }).textContent).toBe(response.textContent);
 });
 
-it("saves a card with name, role, and backend, hides the home empty state, and reloads from storage", async () => {
+it("saves a card with name, role, and model, hides the home empty state, and reloads from storage", async () => {
   const { user, unmount } = await openBuilder();
   await user.type(textbox(S.identity.name), " Ada ");
   await user.type(textbox(S.identity.role), "Code helper");
@@ -265,7 +265,7 @@ it("saves a card with name, role, and backend, hides the home empty state, and r
     expect(library.getByRole("heading", { name: S.nav.agentLibrary })).toBeTruthy();
     const card = library.getByRole("heading", { name: "Ada" }).closest("li")!;
     expect(within(card).getByText("Code helper")).toBeTruthy();
-    expect(within(card).getByText(S.backend.names.codex)).toBeTruthy();
+    expect(within(card).getByText(S.backend.models.codex51)).toBeTruthy();
   }
   checkCard();
   unmount();

@@ -1,8 +1,9 @@
 import fs from "node:fs/promises";
 import type { Stats } from "node:fs";
-import { dirname, join, resolve } from "node:path";
+import { dirname, join, resolve, sep } from "node:path";
+import { homedir } from "node:os";
 import { randomUUID } from "node:crypto";
-import type { Agent } from "./agents/agent.js";
+import { withoutAgentMetadata, type Agent, type SavedAgent } from "./agents/agent.js";
 import { agentSlug, record, recoverAgent, validAgentId, validAgentInput, validApiKey } from "./agents/agent-validation.js";
 import { configToHarness, harnessToConfig } from "./agents/harness-config.js";
 import { AgentStorageError } from "./agents/bridge.js";
@@ -25,7 +26,7 @@ export class AgentFileStore {
   private readonly agentsDirectory: string;
   private writes: Promise<unknown> = Promise.resolve();
 
-  constructor(root: string, private readonly keychain: Keychain) {
+  constructor(root: string, private readonly keychain: Keychain, private readonly home = homedir()) {
     this.root = resolve(root);
     this.agentsDirectory = join(this.root, "agents");
   }
@@ -76,7 +77,28 @@ export class AgentFileStore {
     } catch (error) { if (missing(error)) return undefined; throw error; }
   }
 
-  private async readAgent(id: string): Promise<Agent | null> {
+  private async metadata(agent: Agent): Promise<SavedAgent> {
+    const folder = this.folder(agent.id);
+    const newestFile = async (directory: string): Promise<number> => {
+      const entries = await fs.readdir(directory, { withFileTypes: true });
+      const times = await Promise.all(entries.map(async (entry) => {
+        // Ignore links and staging files, including in memory subdirectories.
+        if (entry.isSymbolicLink() || entry.name.startsWith(".tmp-")) return 0;
+        const path = join(directory, entry.name);
+        const info = await this.stat(path);
+        if (info?.isDirectory()) return newestFile(path);
+        return info?.isFile() ? info.mtimeMs : 0;
+      }));
+      return Math.max(0, ...times);
+    };
+    return {
+      ...agent,
+      updatedAt: new Date(await newestFile(folder)).toISOString(),
+      folder: folder.startsWith(this.home + sep) ? "~" + folder.slice(this.home.length) : folder,
+    };
+  }
+
+  private async readAgent(id: string): Promise<SavedAgent | null> {
     const folder = this.folder(id);
     const [identityRaw, backendRaw, config, skills, tools, memory] = await Promise.all([
       "identity.json", "backend.json", "harness.md", "skills.json", "tools.json", "memory/config.json",
@@ -84,14 +106,15 @@ export class AgentFileStore {
     const identity = parseJson(identityRaw);
     const backend = parseJson(backendRaw);
     const harness = config === undefined ? undefined : configToHarness(config);
-    return recoverAgent({
+    const agent = recoverAgent({
       id, identity, backend, skills: parseJson(skills), tools: parseJson(tools), memory: parseJson(memory),
       harness: harness?.ok ? harness.harness : undefined,
       createdAt: createdAt(identity), hasApiKey: keyReference(backend),
     });
+    return agent ? this.metadata(agent) : null;
   }
 
-  list(): Promise<Agent[]> {
+  list(): Promise<SavedAgent[]> {
     return this.queued(async () => {
       const info = await this.stat(this.agentsDirectory);
       if (!info) return [];
@@ -102,7 +125,7 @@ export class AgentFileStore {
           try { return await this.readAgent(entry.name); }
           catch { return null; }
         }));
-      return agents.filter((agent): agent is Agent => agent !== null)
+      return agents.filter((agent): agent is SavedAgent => agent !== null)
         .sort((a, b) => Date.parse(a.createdAt) - Date.parse(b.createdAt) || a.id.localeCompare(b.id));
     });
   }
@@ -142,7 +165,8 @@ export class AgentFileStore {
     }
   }
 
-  async save(input: unknown, apiKey?: unknown): Promise<Agent> {
+  async save(value: unknown, apiKey?: unknown): Promise<SavedAgent> {
+    const input = withoutAgentMetadata(value);
     if (!validAgentInput(input) || !validApiKey(apiKey)) throw new AgentStorageError("invalid");
     return this.queued(async () => {
       if (!(await this.stat(this.agentsDirectory))?.isDirectory()) throw new AgentStorageError("storage");
@@ -193,7 +217,7 @@ export class AgentFileStore {
           await fs.rename(temporary, folder);
           temporary = undefined;
         }
-        return agent;
+        return await this.metadata(agent);
       } catch (error) {
         if (keyWritten) {
           try {

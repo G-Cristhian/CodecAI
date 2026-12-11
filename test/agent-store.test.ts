@@ -15,6 +15,14 @@ const files = ["identity.json", "backend.json", "harness.md", "skills.json", "to
 const path = (id: string, file = "") => join(root, "agents", id, file);
 const readJson = async (id: string, file: string) => JSON.parse(await fs.readFile(path(id, file), "utf8"));
 
+async function metadata(id: string) {
+  const times = await Promise.all(files.map(async (file) => {
+    try { return (await fs.stat(path(id, file))).mtimeMs; }
+    catch (error) { if ((error as NodeJS.ErrnoException).code === "ENOENT") return 0; throw error; }
+  }));
+  return { folder: path(id), updatedAt: new Date(Math.max(...times)).toISOString() };
+}
+
 beforeEach(async () => {
   root = await fs.mkdtemp(join(tmpdir(), "codecai-store-"));
   keychain = fakeKeychain();
@@ -22,6 +30,72 @@ beforeEach(async () => {
   await store.initialize();
 });
 afterEach(async () => { vi.restoreAllMocks(); await fs.rm(root, { recursive: true, force: true }); });
+
+it("returns the newest file mtime from list and save without writing display metadata", async () => {
+  const agent = await store.save(draft());
+  expect(agent).toMatchObject(await metadata(agent.id));
+  for (const [index, file] of files.entries()) {
+    const date = new Date(Date.UTC(2025, 0, index + 1));
+    await fs.utimes(path(agent.id, file), date, date);
+  }
+  const expected = { ...agent, ...await metadata(agent.id) };
+  expect(expected.updatedAt).toBe("2025-01-06T00:00:00.000Z");
+  expect(await store.list()).toEqual([expected]);
+  const write = vi.spyOn(fs, "writeFile");
+  // Metadata is untrusted display data, even if its type is wrong.
+  expect(await store.save({ ...expected, updatedAt: { invalid: true }, folder: ["ignored"] })).toEqual(expected);
+  expect(write).not.toHaveBeenCalled();
+  for (const file of files) {
+    const content = await fs.readFile(path(agent.id, file), "utf8");
+    expect(content).not.toContain("updatedAt");
+    expect(content).not.toContain("folder");
+    expect(content).not.toContain(root);
+  }
+  const created = await store.save({ ...draft("New"), updatedAt: "ignored", folder: "ignored" });
+  expect(created).toMatchObject(await metadata(created.id));
+});
+
+it("includes nested memory files in the update time and ignores directory times, staging files and links", async () => {
+  const agent = await store.save(draft());
+  await fs.mkdir(path(agent.id, "memory/notes"));
+  const note = path(agent.id, "memory/notes/context.md");
+  await fs.writeFile(note, "Project context.");
+  const newest = new Date("2040-01-02T03:04:05.000Z");
+  await fs.utimes(note, newest, newest);
+  const later = new Date("2041-01-01T00:00:00.000Z");
+  const staging = path(agent.id, ".tmp-interrupted");
+  await fs.writeFile(staging, "Temporary content.");
+  await fs.utimes(staging, later, later);
+  await fs.utimes(path(agent.id, "memory"), later, later);
+  await fs.symlink(path(agent.id), path(agent.id, "loop"), "dir");
+  expect((await store.list())[0].updatedAt).toBe(newest.toISOString());
+  expect((await store.save(agent)).updatedAt).toBe(newest.toISOString());
+});
+
+it("abbreviates only a complete home-directory prefix using a temporary home", async () => {
+  const home = join(root, "home");
+  const userData = join(home, ".config", "CodecAI");
+  const atHome = new AgentFileStore(userData, keychain, home);
+  await atHome.initialize();
+  const saved = await atHome.save(draft());
+  expect(saved.folder).toBe("~" + join(userData, "agents", saved.id).slice(home.length));
+  expect(await atHome.list()).toEqual([saved]);
+  const neighbor = new AgentFileStore(join(root, "home-other"), keychain, home);
+  await neighbor.initialize();
+  const outside = await neighbor.save(draft());
+  expect(outside.folder).toBe(join(root, "home-other", "agents", outside.id));
+});
+
+it("keeps paths and metadata out of failed IPC results", async () => {
+  const agent = await store.save(draft());
+  const { invoke } = ipcFixture(store);
+  vi.spyOn(fs, "rename").mockRejectedValueOnce(new Error(path(agent.id, "identity.json")));
+  const result = await invoke("agents:save", { ...agent, identity: { ...agent.identity, name: "Renamed" } });
+  expect(result).toEqual({ ok: false, code: "storage" });
+  expect(JSON.stringify(result)).not.toContain(root);
+  expect(result).not.toHaveProperty("updatedAt");
+  expect(result).not.toHaveProperty("folder");
+});
 
 it("returns an empty library when agents are missing and initializes both directories idempotently", async () => {
   await store.initialize();
@@ -71,7 +145,7 @@ it.each(["{broken", "null", "[]"])("recovers corrupt files without changing or r
   await fs.writeFile(path(".tmp-interrupted", "identity.json"), '{"name":"Hidden"}');
   const write = vi.spyOn(fs, "writeFile");
   const remove = vi.spyOn(fs, "rm");
-  expect(await store.list()).toEqual([agent]);
+  expect(await store.list()).toEqual([{ ...agent, ...await metadata(agent.id) }]);
   expect(write).not.toHaveBeenCalled();
   expect(remove).not.toHaveBeenCalled();
   expect(await fs.readFile(path(agent.id, "tools.json"), "utf8")).toBe(raw);
@@ -92,7 +166,7 @@ it("recovers fields independently with the existing recovery rules", async () =>
   }));
   const recovered = (await store.list())[0];
   expect(recovered).toEqual({
-    ...createAgentDraft(), id: partial.id, createdAt: new Date(0).toISOString(), hasApiKey: false,
+    ...createAgentDraft(), ...await metadata(partial.id), id: partial.id, createdAt: new Date(0).toISOString(), hasApiKey: false,
     identity: { name: "Recovered", role: "", color: "blue" }, backend: { id: "codex", model: "gpt-5-codex" },
     skills: ["debug", "testing"],
     memory: { ...createAgentDraft().memory, categories: { ...createAgentDraft().memory.categories, domain: true } },
@@ -119,7 +193,8 @@ it("updates only changed files via temp-file renames and keeps the folder and cr
   expect(await store.save(agent)).toEqual(agent);
   expect(write).not.toHaveBeenCalled();
   const updated = { ...agent, identity: { ...agent.identity, name: "New name" }, createdAt: "2020-01-01" };
-  expect(await store.save(updated)).toEqual({ ...updated, createdAt: agent.createdAt });
+  const result = await store.save(updated);
+  expect(result).toEqual({ ...updated, createdAt: agent.createdAt, ...await metadata(agent.id) });
   expect(write).toHaveBeenCalledTimes(1);
   expect(rename).toHaveBeenCalledExactlyOnceWith(expect.stringContaining(".tmp-"), path(agent.id, "identity.json"));
   expect(await fs.readdir(join(root, "agents"))).toEqual([agent.id]);
@@ -266,10 +341,11 @@ it.each([
   change(saved);
   const rename = vi.spyOn(fs, "rename");
   const write = vi.spyOn(fs, "writeFile");
-  expect(await store.save(saved)).toEqual(saved);
+  const result = await store.save(saved);
+  expect(result).toEqual({ ...saved, ...await metadata(saved.id) });
   expect(rename).toHaveBeenCalledExactlyOnceWith(expect.stringContaining(".tmp-"), path(saved.id, file));
   expect(write).toHaveBeenCalledTimes(1);
-  expect(await store.list()).toEqual([saved]);
+  expect(await store.list()).toEqual([result]);
 });
 
 it("does not publish a new key reference if another updated file cannot be written", async () => {

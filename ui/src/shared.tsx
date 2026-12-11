@@ -26,10 +26,10 @@ export function NativeSelect(props: ComponentProps<"select">) {
   return <select {...props} className="native-select" />;
 }
 
-export function CheckRow({ label, checked, onCheckedChange }: { label: string; checked: boolean; onCheckedChange: (checked: boolean) => void }) {
+export function CheckRow({ label, checked, onCheckedChange, disabled = false }: { label: string; checked: boolean; onCheckedChange?: (checked: boolean) => void; disabled?: boolean }) {
   const id = useId();
   return <Label htmlFor={id} className="check-row">
-    <Checkbox id={id} checked={checked} onCheckedChange={(value) => onCheckedChange(value === true)} />
+    <Checkbox id={id} checked={checked} disabled={disabled} onCheckedChange={(value) => onCheckedChange?.(value === true)} />
     <span>{label}</span>
   </Label>;
 }

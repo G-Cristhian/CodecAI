@@ -25,6 +25,23 @@ export type AgentDraft = Omit<Agent, "id" | "createdAt" | "hasApiKey">;
 
 export type AgentInput = AgentDraft | Agent;
 
+/** File metadata for display only; never part of an agent's saved configuration. */
+export interface SavedAgent extends Agent {
+  readonly updatedAt: string;
+  readonly folder: string;
+}
+
+export function agentDraft(agent: AgentDraft): AgentDraft {
+  const { identity, backend, harness, skills, memory, tools } = agent;
+  return { identity, backend, harness, skills, memory, tools };
+}
+
+export function withoutAgentMetadata(value: unknown): unknown {
+  if (!value || typeof value !== "object" || Array.isArray(value)) return {};
+  const { updatedAt, folder, ...input } = value as Record<string, unknown>;
+  return input;
+}
+
 export function createAgentDraft(): AgentDraft {
   return {
     identity: { name: "", role: "", color: "blue" },

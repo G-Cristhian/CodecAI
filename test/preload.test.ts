@@ -46,7 +46,9 @@ it("runs a sandbox-compatible preload through the IPC handlers and a real file s
     expect(keychain.set).toHaveBeenCalledWith("ada", "secret-test-key");
     expect(await bridge.agents.list()).toEqual({ ok: true, value: [saved.value] });
     const renamed = { ...saved.value, identity: { ...saved.value.identity, name: "Renamed" } };
-    expect(await bridge.agents.save(renamed)).toEqual({ ok: true, value: renamed });
+    const updated = await bridge.agents.save(renamed);
+    const identityTime = new Date((await fs.stat(join(root, "agents", "ada", "identity.json"))).mtimeMs).toISOString();
+    expect(updated).toEqual({ ok: true, value: { ...renamed, updatedAt: identityTime } });
     expect(await fs.readdir(join(root, "agents"))).toEqual(["ada"]);
     expect(await bridge.agents.delete("ada")).toEqual({ ok: true, value: undefined });
     expect(await fs.readdir(join(root, "agents"))).toEqual([]);

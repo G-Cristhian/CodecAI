@@ -1,5 +1,5 @@
 import { S } from "../../../src/strings.js";
-import type { Agent, AgentInput } from "../../../src/agents/agent.js";
+import { withoutAgentMetadata, type SavedAgent, type AgentInput } from "../../../src/agents/agent.js";
 import { AgentStorageError, type AgentResult } from "../../../src/agents/bridge.js";
 
 async function request<T>(invoke: () => Promise<AgentResult<T>>): Promise<T> {
@@ -10,12 +10,12 @@ async function request<T>(invoke: () => Promise<AgentResult<T>>): Promise<T> {
   return result.value;
 }
 
-export function listAgents(): Promise<Agent[]> {
+export function listAgents(): Promise<SavedAgent[]> {
   return request(() => window.codecai.agents.list());
 }
 
-export function saveAgent(agent: AgentInput, apiKey?: string): Promise<Agent> {
-  return request(() => window.codecai.agents.save(agent, apiKey));
+export function saveAgent(agent: AgentInput, apiKey?: string): Promise<SavedAgent> {
+  return request(() => window.codecai.agents.save(withoutAgentMetadata(agent) as AgentInput, apiKey));
 }
 
 export function deleteAgent(id: string): Promise<void> {

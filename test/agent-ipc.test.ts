@@ -3,7 +3,7 @@ import { AgentStorageError } from "../src/agents/bridge.js";
 import { draft, ipcFixture, savedAgent } from "./agent-fixtures.js";
 
 function fixture() {
-  const agent = savedAgent();
+  const agent = { ...savedAgent(), updatedAt: "2026-01-01T00:00:00.000Z", folder: "agents/ada" };
   const store = {
     list: vi.fn(async () => [agent]), save: vi.fn(async () => agent), delete: vi.fn(async () => {}),
   };

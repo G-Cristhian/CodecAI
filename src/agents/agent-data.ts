@@ -27,3 +27,7 @@ export type MemoryCategory = typeof MEMORY_CATEGORIES[number];
 export type HarnessBlock = typeof HARNESS_BLOCKS[number];
 export type TemplateId = typeof TEMPLATES[number];
 export type AgentColor = typeof AGENT_COLORS[number];
+
+export function modelLabel(backend: { id: BackendId; model: string }): string {
+  return BACKENDS[backend.id].models.find((model) => model.id === backend.model)?.label ?? backend.model;
+}

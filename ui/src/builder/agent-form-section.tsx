@@ -1,0 +1,77 @@
+import { ToggleGroup } from "radix-ui";
+import { S } from "../../../src/strings";
+import { AGENT_COLORS, BACKENDS, MEMORY_CATEGORIES, type BackendId } from "../../../src/agents/agent-data.js";
+import { Input } from "../components/ui/input";
+import { Textarea } from "../components/ui/textarea";
+import { CheckRow, Field, Hint, NativeSelect } from "../shared";
+import { HarnessEditor } from "./harness-editor";
+import { SkillsEditor } from "./skills-editor";
+import { ToolsEditor } from "./tools-editor";
+import type { AgentForm } from "./use-agent-form";
+
+export const EDIT_SECTIONS = ["identity", "backend", "harness", "skills", "memory", "tools"] as const;
+export type EditSection = typeof EDIT_SECTIONS[number];
+
+export function AgentFormSection({ id, form, hasApiKey = false }: { id: EditSection; form: AgentForm; hasApiKey?: boolean }) {
+  const { draft, setDraft, apiKey, setApiKey, raw, rawMode, setRawMode, rawError,
+    nameError, directoryError, attachInput, patch, changeHarness, changeRaw } = form;
+  switch (id) {
+    case "identity": return <>
+      <Hint>{S.identity.hint}</Hint>
+      <Field label={S.identity.name} error={nameError ? S.identity.nameError : null}>
+        <Input ref={(input) => attachInput("name", input)} value={draft.identity.name} required placeholder={S.identity.namePlaceholder}
+          onChange={(event) => patch("identity", { name: event.target.value })} />
+      </Field>
+      <Field label={S.identity.role}>
+        <Input value={draft.identity.role} placeholder={S.identity.rolePlaceholder}
+          onChange={(event) => patch("identity", { role: event.target.value })} />
+      </Field>
+      <ToggleGroup.Root type="single" value={draft.identity.color} aria-label={S.identity.color} className="segmented-switch self-start"
+        onValueChange={(value) => { if (AGENT_COLORS.includes(value as typeof draft.identity.color)) patch("identity", { color: value as typeof draft.identity.color }); }}>
+        {AGENT_COLORS.map((color) => <ToggleGroup.Item key={color} value={color} data-color={color}>
+          {S.identity.colors[color]}
+        </ToggleGroup.Item>)}
+      </ToggleGroup.Root>
+    </>;
+    case "backend": return <>
+      <Hint>{S.backend.hint}</Hint>
+      <Field label={S.backend.picker}>
+        <NativeSelect value={draft.backend.id} onChange={(event) => {
+          const id = event.target.value as BackendId;
+          patch("backend", { id, model: BACKENDS[id].models[0].id });
+        }}>
+          {Object.entries(BACKENDS).map(([id, backend]) => <option key={id} value={id}>{backend.label}</option>)}
+        </NativeSelect>
+      </Field>
+      <Field label={S.backend.model}>
+        <NativeSelect value={draft.backend.model} onChange={(event) => patch("backend", { model: event.target.value })}>
+          {BACKENDS[draft.backend.id].models.map((model) => <option key={model.id} value={model.id}>{model.label}</option>)}
+        </NativeSelect>
+      </Field>
+      <Field label={S.backend.apiKey} hint={hasApiKey ? S.backend.savedApiKeyHint : S.backend.apiKeyHint}>
+        <Input type="password" autoComplete="off" value={apiKey} onChange={(event) => setApiKey(event.target.value)} />
+      </Field>
+    </>;
+    case "harness": return <>
+      <HarnessEditor harness={draft.harness} onHarnessChange={changeHarness}
+        raw={raw} rawMode={rawMode} onRawModeChange={setRawMode} error={rawError} onRawChange={changeRaw} />
+    </>;
+    case "skills": return <>
+      <SkillsEditor skills={draft.skills} onChange={(skills) => setDraft((current) => ({ ...current, skills }))} />
+    </>;
+    case "memory": return <>
+      <Hint>{S.memory.hint}</Hint>
+      <div className="toggle-list">
+        {MEMORY_CATEGORIES.map((key) => <CheckRow key={key} label={S.memory.categories[key]} checked={draft.memory.categories[key]}
+          onCheckedChange={(checked) => patch("memory", { categories: { ...draft.memory.categories, [key]: checked } })} />)}
+      </div>
+      <Field label={S.memory.seed}>
+        <Textarea rows={6} value={draft.memory.seed} placeholder={S.memory.seedPlaceholder}
+          onChange={(event) => patch("memory", { seed: event.target.value })} />
+      </Field>
+    </>;
+    case "tools": return <>
+      <ToolsEditor tools={draft.tools} onChange={(tools) => patch("tools", tools)} directoryError={directoryError} directoryRef={(input) => attachInput("directory", input)} />
+    </>;
+  }
+}
