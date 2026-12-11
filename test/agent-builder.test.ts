@@ -1,14 +1,19 @@
 // @vitest-environment jsdom
 import { createElement } from "react";
-import { cleanup, fireEvent, render, screen, within, waitFor } from "@testing-library/react";
+import { act, cleanup, fireEvent, render, screen, within, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
-import { afterEach, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import { S } from "../src/strings";
 import { App } from "../ui/src/App";
 import { listAgents } from "../ui/src/lib/agent-store";
-import { AGENT_STORE_KEY } from "../ui/src/lib/storage-keys";
-import { HARNESS_BLOCKS, MEMORY_CATEGORIES } from "../ui/src/lib/agent-data";
-import { harnessToConfig } from "../ui/src/lib/harness-config";
+import { deferred } from "./agent-fixtures.js";
+import { installFakeBridge } from "./fake-bridge.js";
+
+import { HARNESS_BLOCKS, MEMORY_CATEGORIES } from "../src/agents/agent-data.js";
+import { harnessToConfig } from "../src/agents/harness-config.js";
+
+let bridge: Awaited<ReturnType<typeof installFakeBridge>>;
+beforeEach(async () => { bridge = await installFakeBridge(); });
 
 afterEach(() => { cleanup(); vi.restoreAllMocks(); vi.unstubAllGlobals(); localStorage.clear(); history.replaceState(null, "", "#/"); });
 
@@ -69,7 +74,7 @@ it("requires a name, jumps to Identity, and focuses the inline error field", asy
   expect(screen.getByRole("alert").textContent).toBe(S.identity.nameError);
   expect(textbox(S.identity.name).getAttribute("aria-invalid")).toBe("true");
   expect(document.activeElement).toBe(textbox(S.identity.name));
-  expect(listAgents()).toEqual([]);
+  expect(await listAgents()).toEqual([]);
   await user.type(textbox(S.identity.name), "Ada");
   expect(screen.queryByRole("alert")).toBeNull();
 });
@@ -125,7 +130,7 @@ it("keeps invalid raw text, blocks form switching and saving, and preserves the 
   expect((screen.getByRole("button", { name: S.preview.send }) as HTMLButtonElement).disabled).toBe(true);
   await user.click(screen.getByRole("button", { name: S.builder.save }));
   expect(textbox(S.harness.rawLabel).value).toBe(invalid);
-  expect(listAgents()).toEqual([]);
+  expect(await listAgents()).toEqual([]);
   await user.click(screen.getByRole("button", { name: S.harness.templates.blank }));
   await user.click(screen.getByRole("button", { name: S.harness.keep }));
   expect(textbox(S.harness.rawLabel).value).toBe(invalid);
@@ -151,7 +156,7 @@ it("adds, removes, and reorders skills by click and keyboard", async () => {
   await user.click(section("identity"));
   await user.type(textbox(S.identity.name), "Ordered");
   await user.click(screen.getByRole("button", { name: S.builder.save }));
-  expect(listAgents()[0].skills).toEqual(["debug", "review"]);
+  expect((await listAgents())[0].skills).toEqual(["debug", "review"]);
 });
 
 it("supports native drag and drop to add, reorder, and remove skills", async () => {
@@ -212,7 +217,7 @@ it("toggles all five memory categories, keeps seed context, and persists tool pe
   await user.click(section("memory"));
   expect(textbox(S.memory.seed).value).toBe("We are studying compilers.");
   await user.click(screen.getByRole("button", { name: S.builder.save }));
-  const saved = listAgents()[0];
+  const saved = (await listAgents())[0];
   expect(saved.memory).toEqual({ categories: { decisions: true, corrections: false, preferences: true, domain: true, history: true }, seed: "We are studying compilers." });
   expect(saved.tools).toEqual({
     github: { enabled: true, permission: "write" }, canvas: { enabled: true },
@@ -248,9 +253,9 @@ it("saves a card with name, role, and backend, hides the home empty state, and r
   await user.selectOptions(select(S.backend.picker), "codex");
   await user.selectOptions(select(S.backend.model), "gpt-5.1-codex");
   await user.click(screen.getByRole("button", { name: S.builder.save }));
-  expect(screen.queryByRole("heading", { name: S.builder.title })).toBeNull();
+  await waitFor(() => expect(screen.queryByRole("heading", { name: S.builder.title })).toBeNull());
   expect(screen.queryByText(S.home.noAgents)).toBeNull();
-  const saved = listAgents()[0];
+  const saved = (await listAgents())[0];
   expect(saved.identity.name).toBe("Ada");
   expect(saved.backend).toEqual({ id: "codex", model: "gpt-5.1-codex" });
   expect(saved.id).toBeTruthy();
@@ -265,12 +270,13 @@ it("saves a card with name, role, and backend, hides the home empty state, and r
   checkCard();
   unmount();
   render(createElement(App));
+  await screen.findByRole("heading", { name: "Ada" });
   checkCard();
   expect(screen.queryByText(S.home.noAgents)).toBeNull();
   await user.click(screen.getByRole("link", { name: S.home.newAgent }));
   await user.type(textbox(S.identity.name), "Second agent");
   await user.click(screen.getByRole("button", { name: S.builder.save }));
-  expect(listAgents().map((agent) => agent.identity.name)).toEqual(["Ada", "Second agent"]);
+  expect((await listAgents()).map((agent) => agent.identity.name)).toEqual(["Ada", "Second agent"]);
 });
 
 it("cancels without saving and opens a fresh draft next time", async () => {
@@ -280,7 +286,7 @@ it("cancels without saving and opens a fresh draft next time", async () => {
   await user.click(screen.getByRole("button", { name: S.harness.templates.coding }));
   await user.click(screen.getByRole("button", { name: S.builder.cancel }));
   expect(screen.getByText(S.home.noAgents)).toBeTruthy();
-  expect(localStorage.getItem(AGENT_STORE_KEY)).toBeNull();
+  expect(bridge.save).not.toHaveBeenCalled();
   await user.click(screen.getByRole("link", { name: S.home.newAgent }));
   expect(textbox(S.identity.name).value).toBe("");
   await user.click(section("harness"));
@@ -290,19 +296,18 @@ it("cancels without saving and opens a fresh draft next time", async () => {
 it("keeps the draft open after a failed save and allows retry", async () => {
   const { user } = await openBuilder();
   await user.type(textbox(S.identity.name), "Ada");
-  const write = vi.spyOn(Storage.prototype, "setItem").mockImplementation(() => { throw new Error("Quota exceeded"); });
+  bridge.save.mockResolvedValueOnce({ ok: false, code: "storage" });
   await user.click(screen.getByRole("button", { name: S.builder.save }));
   expect(screen.getByRole("alert").textContent).toBe(S.builder.saveError);
   expect(textbox(S.identity.name).value).toBe("Ada");
-  write.mockRestore();
   await user.click(screen.getByRole("button", { name: S.builder.save }));
-  expect(listAgents()).toHaveLength(1);
+  expect(await listAgents()).toHaveLength(1);
 });
 
-it("opens home with an empty library when saved agents are corrupt", () => {
-  localStorage.setItem(AGENT_STORE_KEY, '[{"id":"incomplete"}]');
+it("opens home with an empty library when the file store returns no usable agents", async () => {
   render(createElement(App));
   expect(screen.getByText(S.home.noAgents)).toBeTruthy();
+  await waitFor(() => expect(bridge.list).toHaveBeenCalledOnce());
 });
 
 it("focuses Name on opening, then leaves focus on section tabs during navigation", async () => {
@@ -328,7 +333,7 @@ it("blocks saving with an empty enabled directory and focuses the field in Tools
   expect(screen.getByRole("alert").textContent).toBe(S.tools.directoryError);
   expect(document.activeElement).toBe(textbox(S.tools.directory));
   expect(textbox(S.tools.directory).getAttribute("aria-invalid")).toBe("true");
-  expect(listAgents()).toEqual([]);
+  expect(await listAgents()).toEqual([]);
   await user.type(textbox(S.tools.directory), "/tmp/project");
   expect(screen.queryByRole("alert")).toBeNull();
   await user.clear(textbox(S.tools.directory));
@@ -336,24 +341,22 @@ it("blocks saving with an empty enabled directory and focuses the field in Tools
   await user.click(screen.getByRole("checkbox", { name: S.tools.names.files }));
   expect(screen.queryByRole("alert")).toBeNull();
   await user.click(screen.getByRole("button", { name: S.builder.save }));
-  expect(listAgents()[0].tools.files.enabled).toBe(false);
-  expect(listAgents()[0].tools.terminal).toEqual({ permission: "none", allowedCommands: "" });
+  expect((await listAgents())[0].tools.files.enabled).toBe(false);
+  expect((await listAgents())[0].tools.terminal).toEqual({ permission: "none", allowedCommands: "" });
 });
 
 it("shows and logs a generic error for failures outside storage writes", async () => {
   const { user } = await openBuilder();
   await user.type(textbox(S.identity.name), "Ada");
-  const error = new Error("UUID failed");
-  const uuid = vi.spyOn(crypto, "randomUUID").mockImplementation(() => { throw error; });
+  bridge.save.mockResolvedValueOnce({ ok: false, code: "invalid" });
   const log = vi.spyOn(console, "error").mockImplementation(() => {});
   await user.click(screen.getByRole("button", { name: S.builder.save }));
   expect(screen.getByRole("alert").textContent).toBe(S.common.error);
-  expect(log).toHaveBeenCalledWith(error);
+  expect(log).toHaveBeenCalledWith(expect.objectContaining({ code: "invalid" }));
   expect(textbox(S.identity.name).value).toBe("Ada");
-  expect(listAgents()).toEqual([]);
-  uuid.mockRestore();
+  expect(await listAgents()).toEqual([]);
   await user.click(screen.getByRole("button", { name: S.builder.save }));
-  expect(listAgents()).toHaveLength(1);
+  expect(await listAgents()).toHaveLength(1);
 });
 
 it.each([S.nav.agentLibrary, S.nav.projects])("confirms before a changed draft leaves for %s", async (destination) => {
@@ -371,7 +374,7 @@ it.each([S.nav.agentLibrary, S.nav.projects])("confirms before a changed draft l
   await user.click(screen.getByRole("button", { name: S.builder.discard }));
   expect(screen.queryByRole("heading", { name: S.builder.title })).toBeNull();
   expect(within(screen.getByRole("main")).getByRole("heading", { name: destination })).toBeTruthy();
-  expect(listAgents()).toEqual([]);
+  expect(await listAgents()).toEqual([]);
 });
 
 it("guards browser Back, restores a declined draft, and follows Back after confirmation", async () => {
@@ -404,7 +407,7 @@ it("guards direct hash changes containing invalid raw edits", async () => {
   await user.click(screen.getByRole("button", { name: S.builder.cancel }));
   expect(screen.queryByRole("dialog")).toBeNull();
   expect(location.hash).toBe("#/");
-  expect(listAgents()).toEqual([]);
+  expect(await listAgents()).toEqual([]);
 });
 
 it("allows Back without confirmation after a draft is restored to its initial values", async () => {
@@ -414,4 +417,119 @@ it("allows Back without confirmation after a draft is restored to its initial va
   history.back();
   await screen.findByText(S.home.noAgents);
   expect(screen.queryByRole("dialog")).toBeNull();
+});
+
+it("sends an optional password only through the bridge and keeps it out of agent data and browser storage", async () => {
+  const { user } = await openBuilder();
+  const write = vi.spyOn(Storage.prototype, "setItem");
+  await user.type(textbox(S.identity.name), "Keyed agent");
+  await user.click(section("backend"));
+  const input = screen.getByLabelText(S.backend.apiKey) as HTMLInputElement;
+  expect(input.type).toBe("password");
+  expect(input.required).toBe(false);
+  expect(screen.getByText(S.backend.apiKeyHint)).toBeTruthy();
+  await user.type(input, "private-test-key");
+  await user.click(screen.getByRole("button", { name: S.builder.save }));
+  await screen.findByRole("heading", { name: "Keyed agent" });
+  expect(bridge.save).toHaveBeenCalledTimes(1);
+  const [agent, apiKey] = bridge.save.mock.calls[0];
+  expect(apiKey).toBe("private-test-key");
+  expect(JSON.stringify(agent)).not.toContain(apiKey);
+  expect(agent).not.toHaveProperty("id");
+  expect(agent).not.toHaveProperty("createdAt");
+  expect((await listAgents())[0].hasApiKey).toBe(true);
+  expect(JSON.stringify(await listAgents())).not.toContain(apiKey);
+  expect(write).not.toHaveBeenCalled();
+  expect(localStorage.length).toBe(0);
+});
+
+it("shows a keychain error, retains the draft, and lets the user retry without a key", async () => {
+  const { user } = await openBuilder();
+  const log = vi.spyOn(console, "error").mockImplementation(() => {});
+  await user.type(textbox(S.identity.name), "Ada");
+  await user.click(section("backend"));
+  await user.type(screen.getByLabelText(S.backend.apiKey), "private-test-key");
+  bridge.save.mockResolvedValueOnce({ ok: false, code: "keychain" });
+  await user.click(screen.getByRole("button", { name: S.builder.save }));
+  expect(screen.getByRole("alert").textContent).toBe(S.builder.keychainError);
+  expect(screen.getByRole("heading", { name: S.builder.title })).toBeTruthy();
+  expect(await listAgents()).toEqual([]);
+  expect(log).not.toHaveBeenCalled();
+  await user.clear(screen.getByLabelText(S.backend.apiKey));
+  await user.click(screen.getByRole("button", { name: S.builder.save }));
+  await screen.findByRole("heading", { name: "Ada" });
+  expect(bridge.save.mock.calls[1][1]).toBeUndefined();
+});
+
+it("treats typing only an API key as an unsaved change", async () => {
+  const { user } = await openBuilder();
+  await user.click(section("backend"));
+  await user.type(screen.getByLabelText(S.backend.apiKey), "private-test-key");
+  await user.click(screen.getByRole("link", { name: S.nav.projects }));
+  const dialog = await screen.findByRole("dialog", { name: S.builder.leaveTitle });
+  await user.click(within(dialog).getByRole("button", { name: S.builder.stay }));
+  expect((screen.getByLabelText(S.backend.apiKey) as HTMLInputElement).value).toBe("private-test-key");
+  expect(bridge.save).not.toHaveBeenCalled();
+});
+
+it("logs only a generic error when the transport rejects with private details", async () => {
+  const { user } = await openBuilder();
+  const log = vi.spyOn(console, "error").mockImplementation(() => {});
+  await user.type(textbox(S.identity.name), "Ada");
+  bridge.save.mockRejectedValueOnce(new Error("private-test-key /private/path"));
+  await user.click(screen.getByRole("button", { name: S.builder.save }));
+  expect(screen.getByRole("alert").textContent).toBe(S.common.error);
+  expect(log).toHaveBeenCalledWith(expect.objectContaining({ message: S.common.error }));
+  expect(log.mock.calls.map(String).join()).not.toMatch(/private-test-key|private\/path/);
+});
+
+function pauseNextSave() {
+  const paused = deferred();
+  const save = bridge.save.getMockImplementation()!;
+  bridge.save.mockImplementationOnce(async (...args) => { await paused.promise; return save(...args); });
+  return paused.resolve;
+}
+
+it("awaits a pending save and prevents duplicate submissions", async () => {
+  const { user } = await openBuilder();
+  const finish = pauseNextSave();
+  await user.type(textbox(S.identity.name), "Ada");
+  const save = screen.getByRole("button", { name: S.builder.save }) as HTMLButtonElement;
+  await user.click(save);
+  expect(save.disabled).toBe(true);
+  expect(screen.getByRole("heading", { name: S.builder.title })).toBeTruthy();
+  expect(bridge.list).toHaveBeenCalledOnce();
+  await user.click(save);
+  expect(bridge.save).toHaveBeenCalledTimes(1);
+  await act(async () => { finish(); });
+  await screen.findByRole("heading", { name: "Ada" });
+  expect(bridge.list).toHaveBeenCalledOnce();
+});
+
+it("does not close a newer draft when a pending save from an earlier builder finishes", async () => {
+  const { user } = await openBuilder();
+  const finish = pauseNextSave();
+  await user.type(textbox(S.identity.name), "Ada");
+  await user.click(screen.getByRole("button", { name: S.builder.save }));
+  await user.click(screen.getByRole("link", { name: S.nav.agentLibrary }));
+  await screen.findByRole("dialog", { name: S.builder.leaveTitle });
+  await user.click(screen.getByRole("button", { name: S.builder.discard }));
+  await user.click(screen.getByRole("link", { name: S.home.newAgent }));
+  await user.type(textbox(S.identity.name), "New draft");
+  await act(async () => { finish(); });
+  await screen.findByRole("heading", { name: "Ada" });
+  expect(textbox(S.identity.name).value).toBe("New draft");
+  expect(location.hash).toBe("#/agents/new");
+});
+
+it("uses the saved result without another library load", async () => {
+  const { user } = await openBuilder();
+  await user.type(textbox(S.identity.name), "Ada");
+  bridge.list.mockResolvedValueOnce({ ok: false, code: "storage" });
+  await user.click(screen.getByRole("button", { name: S.builder.save }));
+  await screen.findByRole("heading", { name: "Ada" });
+  expect(screen.queryByRole("alert")).toBeNull();
+  expect(bridge.list).toHaveBeenCalledOnce();
+  expect(screen.queryByRole("heading", { name: S.builder.title })).toBeNull();
+  expect(bridge.save).toHaveBeenCalledTimes(1);
 });

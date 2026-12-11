@@ -1,106 +1,447 @@
-// @vitest-environment jsdom
-import { afterEach, expect, it, vi } from "vitest";
-import { listAgents, saveAgent, StorageWriteError } from "../ui/src/lib/agent-store";
-import { AGENT_STORE_KEY } from "../ui/src/lib/storage-keys";
-import { createAgentDraft, type Agent } from "../ui/src/lib/agent";
+import fs from "node:fs/promises";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { afterEach, beforeEach, expect, it, vi } from "vitest";
+import { KeychainError } from "../src/keychain.js";
+import { AgentFileStore } from "../src/agent-files.js";
+import { createAgentDraft, type Agent } from "../src/agents/agent.js";
+import { harnessToConfig } from "../src/agents/harness-config.js";
+import { deferred, draft, fakeKeychain, ipcFixture, savedAgent } from "./agent-fixtures.js";
 
-function agent(): Agent {
-  const draft = createAgentDraft();
-  return { ...draft, identity: { ...draft.identity, name: "Ada", role: "Code helper" }, id: "agent-1", createdAt: "2026-12-04T12:00:00.000Z" };
-}
+let root: string;
+let store: AgentFileStore;
+let keychain: ReturnType<typeof fakeKeychain>;
+const files = ["identity.json", "backend.json", "harness.md", "skills.json", "tools.json", "memory/config.json"];
+const path = (id: string, file = "") => join(root, "agents", id, file);
+const readJson = async (id: string, file: string) => JSON.parse(await fs.readFile(path(id, file), "utf8"));
 
-afterEach(() => { vi.restoreAllMocks(); localStorage.clear(); });
+beforeEach(async () => {
+  root = await fs.mkdtemp(join(tmpdir(), "codecai-store-"));
+  keychain = fakeKeychain();
+  store = new AgentFileStore(root, keychain);
+  await store.initialize();
+});
+afterEach(async () => { vi.restoreAllMocks(); await fs.rm(root, { recursive: true, force: true }); });
 
-it("returns an empty library when storage is missing", () => {
-  expect(listAgents()).toEqual([]);
+it("returns an empty library when agents are missing and initializes both directories idempotently", async () => {
+  await store.initialize();
+  expect(await fs.readdir(root)).toEqual(["agents", "projects"]);
+  expect(await fs.readdir(join(root, "projects"))).toEqual([]);
+  await fs.rm(join(root, "agents"), { recursive: true });
+  expect(await store.list()).toEqual([]);
+  expect(await fs.readdir(root)).toEqual(["projects"]);
 });
 
-it.each(["{broken", "null", '[null,{"id":"incomplete"}]'])("leaves unusable stored data untouched until a save: %s", (raw) => {
-  localStorage.setItem(AGENT_STORE_KEY, raw);
-  expect(listAgents()).toEqual([]);
-  expect(localStorage.getItem(AGENT_STORE_KEY)).toBe(raw);
-  saveAgent(agent());
-  expect(listAgents()).toEqual([agent()]);
+it("creates every human-readable file and reads the same settings on startup", async () => {
+  const input = draft();
+  input.skills = ["testing", "debug", "review"];
+  input.harness = { does: "Build.\n## Other\n", always: "Test.", never: "Guess.", communicates: "Clearly.\n" };
+  input.memory.categories.domain = true;
+  input.memory.seed = "A course project.";
+  input.tools.github = { enabled: true, permission: "write" };
+  input.tools.terminal = { permission: "allowed", allowedCommands: "npm test\nnpm run build" };
+  const agent = await store.save(input);
+  expect(agent.id).toBe("ada");
+  expect(Number.isFinite(Date.parse(agent.createdAt))).toBe(true);
+  expect(await fs.readdir(path(agent.id), { recursive: true })).toEqual(expect.arrayContaining([...files, "memory"]));
+  expect(await readJson(agent.id, "identity.json")).toEqual({ ...input.identity, createdAt: agent.createdAt });
+  expect(await readJson(agent.id, "backend.json")).toEqual({ ...input.backend, apiKey: null });
+  expect(await fs.readFile(path(agent.id, "harness.md"), "utf8")).toBe(harnessToConfig(input.harness));
+  expect(await readJson(agent.id, "skills.json")).toEqual(input.skills);
+  expect(await readJson(agent.id, "tools.json")).toEqual(input.tools);
+  expect(await readJson(agent.id, "memory/config.json")).toEqual(input.memory);
+  for (const file of files.filter((name) => name.endsWith(".json"))) {
+    const contents = await fs.readFile(path(agent.id, file), "utf8");
+    expect(contents).toBe(JSON.stringify(JSON.parse(contents), null, 2) + "\n");
+  }
+  expect(await new AgentFileStore(root, keychain).list()).toEqual([agent]);
+  const listed = await store.list();
+  listed[0].identity.name = "Only changed in memory";
+  expect((await store.list())[0].identity.name).toBe("Ada");
 });
 
-it("recovers each entry and retains valid agents when saving beside damaged entries", () => {
-  const valid = agent();
-  const partial = { id: "partial", identity: { name: "Recovered" }, backend: { id: "codex", model: "retired" }, harness: { does: "Keep this.", always: 7 }, skills: ["debug", "missing", "debug", "testing"], memory: { categories: { domain: true, history: "yes" } } };
-  const raw = JSON.stringify([valid, null, partial, { id: "missing-name" }, { id: " ", identity: { name: "No id" } }, { id: "empty-name", identity: { name: " " } }]);
-  localStorage.setItem(AGENT_STORE_KEY, raw);
-  const recovered = listAgents();
-  expect(recovered).toHaveLength(2);
-  expect(recovered[0]).toEqual(valid);
-  expect(recovered[1]).toEqual({
-    ...createAgentDraft(), id: "partial", createdAt: new Date(0).toISOString(),
-    identity: { name: "Recovered", role: "", color: "blue" },
-    backend: { id: "codex", model: "gpt-5-codex" },
-    harness: { ...createAgentDraft().harness, does: "Keep this." },
+it.each(["{broken", "null", "[]"])("recovers corrupt files without changing or removing anything: %s", async (raw) => {
+  const agent = await store.save(draft());
+  await fs.writeFile(path(agent.id, "tools.json"), raw);
+  await fs.rm(path(agent.id, "backend.json"));
+  await fs.writeFile(path(agent.id, "harness.md"), "Incomplete instructions");
+  await fs.mkdir(path("nameless"));
+  await fs.writeFile(path("nameless", "identity.json"), '{"role":"No name"}');
+  await fs.mkdir(path(".tmp-interrupted"));
+  await fs.writeFile(path(".tmp-interrupted", "identity.json"), '{"name":"Hidden"}');
+  const write = vi.spyOn(fs, "writeFile");
+  const remove = vi.spyOn(fs, "rm");
+  expect(await store.list()).toEqual([agent]);
+  expect(write).not.toHaveBeenCalled();
+  expect(remove).not.toHaveBeenCalled();
+  expect(await fs.readFile(path(agent.id, "tools.json"), "utf8")).toBe(raw);
+  expect(await fs.readdir(join(root, "agents"))).toEqual([".tmp-interrupted", "ada", "nameless"]);
+});
+
+it("recovers fields independently with the existing recovery rules", async () => {
+  const valid = await store.save(draft());
+  const partial = await store.save(draft("Recovered"));
+  await fs.writeFile(path(partial.id, "identity.json"), '{"name":"Recovered","role":null,"color":"unknown"}');
+  await fs.writeFile(path(partial.id, "backend.json"), '{"id":"codex","model":"retired"}');
+  await fs.writeFile(path(partial.id, "skills.json"), '["debug","missing","debug","testing"]');
+  await fs.writeFile(path(partial.id, "memory/config.json"), '{"categories":{"domain":true,"history":"yes"}}');
+  await fs.writeFile(path(partial.id, "tools.json"), JSON.stringify({
+    github: { enabled: true, permission: "full" }, canvas: { enabled: true, permission: "read" },
+    files: { enabled: "yes", directory: 123 }, web: null,
+    terminal: { enabled: false, permission: "full", allowedCommands: "npm test" },
+  }));
+  const recovered = (await store.list())[0];
+  expect(recovered).toEqual({
+    ...createAgentDraft(), id: partial.id, createdAt: new Date(0).toISOString(), hasApiKey: false,
+    identity: { name: "Recovered", role: "", color: "blue" }, backend: { id: "codex", model: "gpt-5-codex" },
     skills: ["debug", "testing"],
     memory: { ...createAgentDraft().memory, categories: { ...createAgentDraft().memory.categories, domain: true } },
-  });
-  expect(localStorage.getItem(AGENT_STORE_KEY)).toBe(raw);
-  const next = { ...agent(), id: "new" };
-  expect(saveAgent(next)).toEqual([...recovered, next]);
-  expect(listAgents()).toEqual([...recovered, next]);
-});
-
-it("repairs malformed fields and migrates old tool settings without enabling a disabled terminal", () => {
-  localStorage.setItem(AGENT_STORE_KEY, JSON.stringify([{
-    ...agent(), identity: { name: "Ada", role: null, color: "unknown" }, backend: { id: "missing", model: "unknown" },
-    tools: { github: { enabled: true, permission: "full" }, canvas: { enabled: true, permission: "read" }, files: { enabled: "yes", directory: 123 }, web: null, terminal: { enabled: false, permission: "full", allowedCommands: "npm test" } },
-  }]));
-  expect(listAgents()[0]).toMatchObject({
-    identity: { name: "Ada", role: "", color: "blue" }, backend: createAgentDraft().backend,
     tools: { ...createAgentDraft().tools, github: { enabled: true, permission: "read" }, canvas: { enabled: true }, terminal: { permission: "none", allowedCommands: "npm test" } },
   });
-  expect(listAgents()[0].tools.canvas).not.toHaveProperty("permission");
-  expect(listAgents()[0].tools.terminal).not.toHaveProperty("enabled");
+  expect((await store.list())[1]).toEqual(valid);
+  await store.save(draft("New"));
+  expect((await store.list())[0]).toEqual(recovered);
 });
 
-it("keeps usable entries even when stored ids are duplicated", () => {
-  const entries = [agent(), { ...agent(), identity: { ...agent().identity, name: "Another agent" } }];
-  localStorage.setItem(AGENT_STORE_KEY, JSON.stringify(entries));
-  const next = { ...agent(), id: "new" };
-  expect(saveAgent(next)).toEqual([...entries, next]);
+it("sorts by creation time and uses folder names as ids even if identity files have duplicate ids", async () => {
+  const first = await store.save(draft("Zulu"));
+  const second = await store.save(draft("Alpha"));
+  await fs.writeFile(path(first.id, "identity.json"), JSON.stringify({ ...first.identity, id: "duplicate", createdAt: "2026-01-01" }));
+  await fs.writeFile(path(second.id, "identity.json"), JSON.stringify({ ...second.identity, id: "duplicate", createdAt: "2026-02-01" }));
+  expect((await store.list()).map((agent) => agent.id)).toEqual(["zulu", "alpha"]);
 });
 
-it("saves all settings, keeps insertion order, and reads fresh data on each call", () => {
-  const first = agent();
-  first.skills = ["testing", "debug", "review"];
-  first.harness = { does: "Build.", always: "Test.", never: "Guess.", communicates: "Clearly." };
-  first.memory.categories.domain = true;
-  first.memory.seed = "A course project.";
-  first.tools.github = { enabled: true, permission: "write" };
-  first.tools.terminal = { permission: "allowed", allowedCommands: "npm test\nnpm run build" };
-  const second = { ...agent(), id: "agent-2" };
-  expect(saveAgent(first)).toEqual([first]);
-  expect(saveAgent(second)).toEqual([first, second]);
-  const listed = listAgents();
-  expect(listed).toEqual([first, second]);
-  listed[0].identity.name = "Only changed in memory";
-  expect(listAgents()[0].identity.name).toBe("Ada");
-  const updated = { ...first, identity: { ...first.identity, name: "Ada 2" } };
-  expect(saveAgent(updated)).toEqual([updated, second]);
+it("updates only changed files via temp-file renames and keeps the folder and creation date", async () => {
+  const agent = await store.save(draft());
+  const timestamps = await Promise.all(files.map(async (file) => (await fs.stat(path(agent.id, file))).mtimeMs));
+  const write = vi.spyOn(fs, "writeFile");
+  const rename = vi.spyOn(fs, "rename");
+  expect(await store.save(agent)).toEqual(agent);
+  expect(write).not.toHaveBeenCalled();
+  const updated = { ...agent, identity: { ...agent.identity, name: "New name" }, createdAt: "2020-01-01" };
+  expect(await store.save(updated)).toEqual({ ...updated, createdAt: agent.createdAt });
+  expect(write).toHaveBeenCalledTimes(1);
+  expect(rename).toHaveBeenCalledExactlyOnceWith(expect.stringContaining(".tmp-"), path(agent.id, "identity.json"));
+  expect(await fs.readdir(join(root, "agents"))).toEqual([agent.id]);
+  for (const [index, file] of files.entries()) {
+    if (file !== "identity.json") expect((await fs.stat(path(agent.id, file))).mtimeMs).toBe(timestamps[index]);
+  }
 });
 
-it("does not overwrite an existing library when a storage read fails", () => {
-  saveAgent(agent());
-  const read = vi.spyOn(Storage.prototype, "getItem").mockImplementation(() => { throw new Error("Unavailable"); });
-  expect(listAgents()).toEqual([]);
-  expect(() => saveAgent({ ...agent(), id: "new" })).toThrow("Unavailable");
+it.each([
+  ["  Ada  Lovelace!! -- ", "ada-lovelace"], ["A/B.C_1", "abc1"], ["---", "agent"], ["你好 ✨", "agent"],
+])("derives the slug for %s", async (name, slug) => {
+  expect((await store.save(draft(name))).id).toBe(slug);
+});
+
+it("serializes concurrent creates and allocates -2 and -3 even when occupied folders are nameless", async () => {
+  await fs.mkdir(path("ada"));
+  const agents = await Promise.all([store.save(draft()), store.save(draft()), store.save(draft())]);
+  expect(agents.map((agent) => agent.id)).toEqual(["ada-2", "ada-3", "ada-4"]);
+});
+
+it.each(["..", "../outside", "a/b", "/tmp/outside", "C:\\outside", "a\\b", "", "-ada", "ada--2", "ada\n", "ada\r"])("rejects unsafe ids before saving or deleting: %s", async (id) => {
+  const saved = await store.save(draft());
+  await expect(store.save({ ...saved, id })).rejects.toMatchObject({ code: "invalid" });
+  await expect(store.delete(id)).rejects.toMatchObject({ code: "invalid" });
+  expect(await store.list()).toEqual([saved]);
+});
+
+it("rejects invalid drafts and unknown update ids without writing", async () => {
+  await expect(store.save(draft(" "))).rejects.toMatchObject({ code: "invalid" });
+  await expect(store.save(savedAgent({ id: "missing" }))).rejects.toMatchObject({ code: "invalid" });
+  await expect(store.save({ ...draft(), backend: { id: "claude", model: "missing" } })).rejects.toMatchObject({ code: "invalid" });
+  expect(await fs.readdir(join(root, "agents"))).toEqual([]);
+});
+
+it("stores keys only in the keychain, preserves them without a new key, and returns only hasApiKey", async () => {
+  const secret = "private-api-key-for-test";
+  const agent = await store.save(draft(), secret);
+  expect(keychain.set).toHaveBeenCalledWith(agent.id, secret);
+  expect(await readJson(agent.id, "backend.json")).toEqual({ ...agent.backend, apiKey: "keychain" });
+  expect(agent.hasApiKey).toBe(true);
+  const updated = await store.save({ ...agent, hasApiKey: false, skills: ["debug"] }, "");
+  expect(updated.hasApiKey).toBe(true);
+  expect(keychain.set).toHaveBeenCalledTimes(1);
+  expect(keychain.get).not.toHaveBeenCalled();
+  expect(JSON.stringify(await store.list())).not.toContain(secret);
+  for (const file of files) expect(await fs.readFile(path(agent.id, file), "utf8")).not.toContain(secret);
+  await store.save(updated, "replacement-key");
+  expect(await keychain.get(agent.id)).toBe("replacement-key");
+});
+
+it("fails before writing when the keychain rejects a key but permits a save without one", async () => {
+  const saved = await store.save(draft());
+  const write = vi.spyOn(fs, "writeFile");
+  keychain.set.mockRejectedValue(new KeychainError());
+  await expect(store.save(draft("New"), "secret")).rejects.toMatchObject({ code: "keychain", message: "keychain" });
+  await expect(store.save({ ...saved, skills: ["debug"] }, "secret")).rejects.toMatchObject({ code: "keychain" });
+  expect(write).not.toHaveBeenCalled();
+  expect(keychain.available).not.toHaveBeenCalled();
+  expect(await fs.readdir(join(root, "agents"))).toEqual([saved.id]);
+  expect(await store.list()).toEqual([saved]);
+  await store.save(draft("No key"));
+  expect(await store.list()).toHaveLength(2);
+});
+
+it("deletes the folder before removing its keychain entry, tolerating keychain cleanup failures", async () => {
+  const saved = await store.save(draft(), "secret");
+  await store.delete(saved.id);
+  expect(await fs.readdir(join(root, "agents"))).toEqual([]);
+  expect(keychain.delete).toHaveBeenCalledWith(saved.id);
+  expect(await keychain.get(saved.id)).toBeUndefined();
+  const other = await store.save(draft(), "another-key");
+  keychain.delete.mockImplementation(() => { throw new Error("Unavailable"); });
+  await expect(store.delete(other.id)).resolves.toBeUndefined();
+  expect(await store.list()).toEqual([]);
+});
+
+it("cleans up failed creates, rolls back the new key, and lets the queue continue", async () => {
+  const rename = vi.spyOn(fs, "rename").mockRejectedValueOnce(new Error("private path"));
+  await expect(store.save(draft(), "secret")).rejects.toThrow("private path");
+  expect(await store.list()).toEqual([]);
+  expect(await fs.readdir(join(root, "agents"))).toEqual([]);
+  expect(await keychain.get("ada")).toBeUndefined();
+  rename.mockRestore();
+  expect((await store.save(draft())).id).toBe("ada");
+});
+
+it("does not truncate an existing file when an atomic update fails", async () => {
+  const saved = await store.save(draft());
+  vi.spyOn(fs, "rename").mockRejectedValueOnce(new Error("private path"));
+  await expect(store.save({ ...saved, identity: { ...saved.identity, name: "Changed" } })).rejects.toThrow("private path");
+  expect(await store.list()).toEqual([saved]);
+  expect(await fs.readdir(path(saved.id))).not.toEqual(expect.arrayContaining([expect.stringContaining(".tmp-")]));
+});
+
+it("does not overwrite existing data after a read failure", async () => {
+  const saved = await store.save(draft());
+  const read = vi.spyOn(fs, "readFile").mockRejectedValueOnce(Object.assign(new Error("private path"), { code: "EACCES" }));
+  await expect(store.save(saved)).rejects.toThrow("private path");
   read.mockRestore();
-  expect(listAgents()).toEqual([agent()]);
+  expect(await store.list()).toEqual([saved]);
 });
 
-it("reports only write failures as StorageWriteError and keeps existing data", () => {
-  saveAgent(agent());
-  vi.spyOn(Storage.prototype, "setItem").mockImplementation(() => { throw new Error("Quota exceeded"); });
-  expect(() => saveAgent({ ...agent(), id: "new" })).toThrow(StorageWriteError);
-  expect(listAgents()).toEqual([agent()]);
+it("skips folder links and refuses writes through a linked memory directory", async () => {
+  const saved = await store.save(draft());
+  await fs.symlink(path(saved.id), path("linked"), "dir");
+  expect(await store.list()).toEqual([saved]);
+  await expect(store.delete("linked")).rejects.toMatchObject({ code: "storage" });
+  await fs.rm(path(saved.id, "memory"), { recursive: true });
+  await fs.symlink(join(root, "projects"), path(saved.id, "memory"), "dir");
+  await expect(store.save(saved)).rejects.toMatchObject({ code: "storage" });
+  expect(await fs.readdir(join(root, "projects"))).toEqual([]);
 });
 
-it("rejects an agent without a usable name before writing", () => {
-  expect(() => saveAgent({ ...agent(), identity: { name: "", role: "", color: "blue" } })).toThrow();
-  expect(localStorage.getItem(AGENT_STORE_KEY)).toBeNull();
+it("hides a complete staging folder until its final rename", async () => {
+  const ready = deferred();
+  const paused = deferred();
+  const rename = fs.rename;
+  vi.spyOn(fs, "rename").mockImplementation(async (from, to) => {
+    if (to === path("ada")) {
+      ready.resolve();
+      await paused.promise;
+    }
+    await rename(from, to);
+  });
+  const saving = store.save(draft());
+  try {
+    await ready.promise;
+    const folders = await fs.readdir(join(root, "agents"));
+    expect(folders).toHaveLength(1);
+    expect(folders[0]).toMatch(/^\.tmp-/);
+    expect(await new AgentFileStore(root, keychain).list()).toEqual([]);
+  } finally { paused.resolve(); }
+  expect(await store.list()).toEqual([await saving]);
+});
+
+it.each([
+  ["backend.json", (agent: Agent) => { agent.backend = { id: "codex", model: "gpt-5.1-codex" }; }],
+  ["harness.md", (agent: Agent) => { agent.harness.does = "Updated instructions."; }],
+  ["skills.json", (agent: Agent) => { agent.skills = ["debug", "testing"]; }],
+  ["tools.json", (agent: Agent) => { agent.tools.web.enabled = true; }],
+  ["memory/config.json", (agent: Agent) => { agent.memory.seed = "Updated context."; }],
+] as const)("updates only %s when its content changes", async (file, change) => {
+  const saved = await store.save(draft());
+  change(saved);
+  const rename = vi.spyOn(fs, "rename");
+  const write = vi.spyOn(fs, "writeFile");
+  expect(await store.save(saved)).toEqual(saved);
+  expect(rename).toHaveBeenCalledExactlyOnceWith(expect.stringContaining(".tmp-"), path(saved.id, file));
+  expect(write).toHaveBeenCalledTimes(1);
+  expect(await store.list()).toEqual([saved]);
+});
+
+it("does not publish a new key reference if another updated file cannot be written", async () => {
+  const saved = await store.save(draft());
+  vi.spyOn(fs, "rename").mockRejectedValueOnce(new Error("private path"));
+  await expect(store.save({ ...saved, skills: ["debug"] }, "secret")).rejects.toThrow("private path");
+  expect((await store.list())[0].hasApiKey).toBe(false);
+  expect(await readJson(saved.id, "backend.json")).toEqual({ ...saved.backend, apiKey: null });
+  expect(await keychain.get(saved.id)).toBeUndefined();
+});
+
+it("restores the previous key if a replacement save fails", async () => {
+  const saved = await store.save(draft(), "original-key");
+  vi.spyOn(fs, "rename").mockRejectedValueOnce(new Error("private path"));
+  await expect(store.save({ ...saved, skills: ["debug"] }, "new-key")).rejects.toThrow("private path");
+  expect(await store.list()).toEqual([saved]);
+  expect(await keychain.get(saved.id)).toBe("original-key");
+});
+
+it("keeps the folder and key when the deletion rename fails", async () => {
+  const saved = await store.save(draft(), "secret");
+  vi.spyOn(fs, "rename").mockRejectedValueOnce(new Error("private path"));
+  await expect(store.delete(saved.id)).rejects.toThrow("private path");
+  expect(keychain.delete).not.toHaveBeenCalled();
+  expect(await store.list()).toEqual([saved]);
+});
+
+it("caps long slugs before allocating collision suffixes and trims a trailing hyphen", async () => {
+  const name = "a".repeat(300);
+  const first = await store.save(draft(name));
+  const second = await store.save(draft(name));
+  expect(first.id).toBe("a".repeat(64));
+  expect(second.id).toBe("a".repeat(64) + "-2");
+  expect((await store.save(draft("b".repeat(63) + " " + "c".repeat(236)))).id).toBe("b".repeat(63));
+  expect((await store.list()).map((agent) => agent.identity.name)).toContain(name);
+});
+
+it("reads folders in parallel and skips an unreadable folder beside two good ones", async () => {
+  const ada = await store.save(draft());
+  const bad = await store.save(draft("Bad"));
+  const grace = await store.save(draft("Grace"));
+  const paused = deferred();
+  const started = new Set<string>();
+  const read = fs.readFile;
+  vi.spyOn(fs, "readFile").mockImplementation(async (...args) => {
+    const file = String(args[0]);
+    if (file === path(bad.id, "identity.json")) throw Object.assign(new Error("Unreadable"), { code: "EACCES" });
+    if ([path(ada.id, "identity.json"), path(grace.id, "identity.json")].includes(file)) {
+      started.add(file);
+      await paused.promise;
+    }
+    return read(...args);
+  });
+  const listing = store.list();
+  try { await vi.waitFor(() => expect(started.size).toBe(2)); }
+  finally { paused.resolve(); }
+  expect(await listing).toEqual([ada, grace]);
+});
+
+it("hides a deleted agent even when removal fails and cleans leftover folders at startup", async () => {
+  const saved = await store.save(draft(), "secret");
+  const kept = await store.save(draft("Kept"));
+  const remove = vi.spyOn(fs, "rm").mockRejectedValueOnce(new Error("private path"));
+  const { invoke } = ipcFixture(store);
+  expect(await invoke("agents:delete", saved.id)).toEqual({ ok: true, value: undefined });
+  expect(await store.list()).toEqual([kept]);
+  expect(keychain.delete).toHaveBeenCalledExactlyOnceWith(saved.id);
+  expect(await keychain.get(saved.id)).toBeUndefined();
+  const entries = await fs.readdir(join(root, "agents"));
+  expect(entries).toEqual([expect.stringMatching(/^\.tmp-/), kept.id]);
+  remove.mockRestore();
+  await new AgentFileStore(root, keychain).initialize();
+  expect(await fs.readdir(join(root, "agents"))).toEqual([kept.id]);
+  expect(await store.list()).toEqual([kept]);
+});
+
+it("renames the folder before waiting for keychain cleanup and tolerates cleanup failure", async () => {
+  const saved = await store.save(draft(), "secret");
+  const entered = deferred();
+  const cleanup = deferred();
+  keychain.delete.mockImplementationOnce(async () => {
+    entered.resolve();
+    await cleanup.promise;
+    throw new KeychainError();
+  });
+  const deleting = store.delete(saved.id);
+  try {
+    await entered.promise;
+    expect(await new AgentFileStore(root, keychain).list()).toEqual([]);
+    expect(await fs.readdir(join(root, "agents"))).toEqual([expect.stringMatching(/^\.tmp-/)]);
+  } finally { cleanup.resolve(); }
+  await deleting;
+  expect(await fs.readdir(join(root, "agents"))).toEqual([]);
+});
+
+it("does not contact the keychain when deleting agents without a key reference or a missing id", async () => {
+  const saved = await store.save(draft());
+  await store.delete(saved.id);
+  await store.delete(saved.id);
+  expect(keychain.delete).not.toHaveBeenCalled();
+  expect(keychain.available).not.toHaveBeenCalled();
+});
+
+it("leaves every original file intact and removes staged files when a later temp write fails", async () => {
+  const saved = await store.save(draft(), "original-key");
+  const originals = await Promise.all(files.map((file) => fs.readFile(path(saved.id, file), "utf8")));
+  const write = fs.writeFile;
+  vi.spyOn(fs, "writeFile").mockImplementationOnce(write).mockRejectedValueOnce(new Error("Disk full"));
+  const rename = vi.spyOn(fs, "rename");
+  const changed = { ...saved, identity: { ...saved.identity, name: "New name" }, skills: ["debug"] as Agent["skills"] };
+  const { invoke } = ipcFixture(store);
+  expect(await invoke("agents:save", changed, "new-key")).toEqual({ ok: false, code: "storage" });
+  expect(rename).not.toHaveBeenCalled();
+  expect(await Promise.all(files.map((file) => fs.readFile(path(saved.id, file), "utf8")))).toEqual(originals);
+  expect(await fs.readdir(path(saved.id), { recursive: true })).not.toEqual(expect.arrayContaining([expect.stringContaining(".tmp-")]));
+  expect(await keychain.get(saved.id)).toBe("original-key");
+  expect(await store.list()).toEqual([saved]);
+});
+
+it("stages every changed file before publishing any of them and publishes backend last", async () => {
+  const saved = await store.save(draft());
+  const changed = { ...saved, identity: { ...saved.identity, name: "New name" }, memory: { ...saved.memory, seed: "New context" } };
+  const write = vi.spyOn(fs, "writeFile");
+  const rename = vi.spyOn(fs, "rename");
+  const updated = await store.save(changed, "secret");
+  expect(write).toHaveBeenCalledTimes(3);
+  expect(rename).toHaveBeenCalledTimes(3);
+  expect(Math.max(...write.mock.invocationCallOrder)).toBeLessThan(Math.min(...rename.mock.invocationCallOrder));
+  expect(rename.mock.calls.at(-1)?.[1]).toBe(path(saved.id, "backend.json"));
+  expect(await store.list()).toEqual([updated]);
+});
+
+it("reads each current file once on update and leaves unchanged files unwritten", async () => {
+  const saved = await store.save(draft());
+  const read = vi.spyOn(fs, "readFile");
+  const write = vi.spyOn(fs, "writeFile");
+  const rename = vi.spyOn(fs, "rename");
+  await store.save(saved);
+  expect(read.mock.calls.map(([file]) => String(file)).sort()).toEqual(files.map((file) => path(saved.id, file)).sort());
+  expect(write).not.toHaveBeenCalled();
+  expect(rename).not.toHaveBeenCalled();
+});
+
+it.each([
+  null, {}, { ...draft(), identity: { name: " " } },
+  { ...draft(), skills: ["unknown"] }, { ...draft(), skills: new Array(3) }, { ...draft(), skills: ["debug", "debug"] },
+  { ...draft(), backend: { ...draft().backend, apiKey: "must-not-be-written" } },
+  { ...draft(), tools: { ...draft().tools, files: { enabled: true, directory: " " } } },
+  { ...draft(), memory: { categories: {}, seed: "" } },
+  { ...draft(), harness: { ...draft().harness, does: 42 } },
+])("rejects malformed input at the store boundary: %j", async (value) => {
+  await expect(store.save(value)).rejects.toMatchObject({ code: "invalid" });
+  expect(await fs.readdir(join(root, "agents"))).toEqual([]);
+  expect(keychain.set).not.toHaveBeenCalled();
+});
+
+it.each([null, 5, { key: "secret" }, "key\n", "key\u009f"])("rejects malformed API keys before touching storage: %j", async (apiKey) => {
+  await expect(store.save(draft(), apiKey)).rejects.toMatchObject({ code: "invalid" });
+  expect(await fs.readdir(join(root, "agents"))).toEqual([]);
+  expect(keychain.set).not.toHaveBeenCalled();
+});
+
+it("refuses reads and writes through linked files without changing the link target", async () => {
+  const saved = await store.save(draft());
+  const outside = join(root, "projects", "identity.json");
+  const original = await fs.readFile(path(saved.id, "identity.json"), "utf8");
+  await fs.writeFile(outside, original);
+  await fs.rm(path(saved.id, "identity.json"));
+  await fs.symlink(outside, path(saved.id, "identity.json"));
+  expect(await store.list()).toEqual([]);
+  await expect(store.save(saved)).rejects.toMatchObject({ code: "storage" });
+  expect(await fs.readFile(outside, "utf8")).toBe(original);
+  await store.delete(saved.id);
+  expect(await fs.readFile(outside, "utf8")).toBe(original);
 });

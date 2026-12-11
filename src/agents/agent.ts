@@ -1,5 +1,5 @@
-import { S } from "../../../src/strings";
-import { BACKENDS, type AgentColor, type BackendId, type HarnessBlock, type MemoryCategory, type SkillId } from "./agent-data";
+import { S } from "../strings.js";
+import { BACKENDS, type AgentColor, type BackendId, type HarnessBlock, type MemoryCategory, type SkillId } from "./agent-data.js";
 
 export type Harness = Record<HarnessBlock, string>;
 
@@ -18,9 +18,12 @@ export interface Agent {
     terminal: { permission: "allowed" | "full" | "none"; allowedCommands: string };
   };
   createdAt: string;
+  hasApiKey: boolean;
 }
 
-export type AgentDraft = Omit<Agent, "id" | "createdAt">;
+export type AgentDraft = Omit<Agent, "id" | "createdAt" | "hasApiKey">;
+
+export type AgentInput = AgentDraft | Agent;
 
 export function createAgentDraft(): AgentDraft {
   return {

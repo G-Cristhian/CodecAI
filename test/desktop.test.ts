@@ -1,11 +1,24 @@
+import fs from "node:fs/promises";
+import { join } from "node:path";
+import { tmpdir } from "node:os";
+import { fakeKeychain } from "./agent-fixtures.js";
+import * as keychainModule from "../src/keychain.js";
 import { EventEmitter } from "node:events";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import { runDesktop } from "../src/desktop.js";
 import { S } from "../src/strings.js";
 
+let root: string;
+
 function fixture() {
+  const paths = new Map([["userData", join(root, "CodecAI")]]);
   const app = Object.assign(new EventEmitter(), {
     setName: vi.fn(),
+    getPath: vi.fn((name: string) => {
+      const path = paths.get(name);
+      if (!path) throw new Error("Unexpected path lookup");
+      return path;
+    }),
     requestSingleInstanceLock: vi.fn(() => true),
     whenReady: vi.fn(async () => {}),
     quit: vi.fn(),
@@ -15,6 +28,8 @@ function fixture() {
   class Window extends EventEmitter {
     static instances: Window[] = [];
     webContents = Object.assign(new EventEmitter(), {
+      isDestroyed: () => this.destroyed,
+      mainFrame: { url: "" },
       setWindowOpenHandler: vi.fn(),
       session: { setPermissionRequestHandler: vi.fn() },
     });
@@ -34,16 +49,21 @@ function fixture() {
   }
   const Menu = { setApplicationMenu: vi.fn() };
   const dialog = { showErrorBox: vi.fn() };
-  const electron = { app, BrowserWindow: Window, Menu, dialog } as unknown as Parameters<typeof runDesktop>[0];
-  return { app, Window, Menu, dialog, loadFile, electron };
+  const ipcMain = { handle: vi.fn() };
+  const electron = { app, BrowserWindow: Window, Menu, dialog, ipcMain } as unknown as Parameters<typeof runDesktop>[0];
+  return { app, Window, Menu, dialog, loadFile, electron, ipcMain };
 }
 
 const signals = ["SIGINT", "SIGTERM"] as const;
 let originalSignals: Map<NodeJS.Signals, NodeJS.SignalsListener[]>;
-beforeEach(() => {
+beforeEach(async () => {
+  root = await fs.mkdtemp(join(tmpdir(), "codecai-desktop-"));
+  vi.spyOn(keychainModule, "createSystemKeychain").mockReturnValue(fakeKeychain());
   originalSignals = new Map(signals.map((signal) => [signal, process.listeners(signal)]));
 });
-afterEach(() => {
+afterEach(async () => {
+  vi.restoreAllMocks();
+  await fs.rm(root, { recursive: true, force: true });
   for (const [signal, original] of originalSignals) {
     for (const listener of process.listeners(signal)) {
       if (!original.includes(listener)) process.removeListener(signal, listener);
@@ -58,6 +78,14 @@ it("opens the local shell in an isolated window and handles desktop lifecycle", 
   await opening;
   const window = f.Window.instances[0];
   expect(f.app.setName).toHaveBeenCalledWith(S.app.name);
+  const manifest = JSON.parse(await fs.readFile(new URL("../package.json", import.meta.url), "utf8"));
+  expect(manifest.productName).toBe("CodecAI");
+  expect(f.app.getPath).toHaveBeenCalledExactlyOnceWith("userData");
+  expect(f.app.requestSingleInstanceLock.mock.invocationCallOrder[0]).toBeLessThan(f.app.whenReady.mock.invocationCallOrder[0]);
+  expect(await fs.readdir(join(root, "CodecAI"))).toEqual(["agents", "projects"]);
+  expect(await fs.readdir(join(root, "CodecAI", "projects"))).toEqual([]);
+  expect(f.ipcMain.handle.mock.calls.map(([name]) => name)).toEqual(["agents:list", "agents:save", "agents:delete"]);
+  expect(f.ipcMain.handle.mock.invocationCallOrder[2]).toBeLessThan(f.loadFile.mock.invocationCallOrder[0]);
   expect(window.options).toEqual({
     title: S.app.name,
     width: 1200,
@@ -66,7 +94,7 @@ it("opens the local shell in an isolated window and handles desktop lifecycle", 
     minHeight: 520,
     show: false,
     autoHideMenuBar: true,
-    webPreferences: { contextIsolation: true, nodeIntegration: false, sandbox: true },
+    webPreferences: { contextIsolation: true, nodeIntegration: false, sandbox: true, preload: expect.stringMatching(/\/preload\.cjs$/) },
   });
   expect(window.loadFile).toHaveBeenCalledWith(expect.stringMatching(/\/ui\/index\.html$/));
   expect(window.show).toHaveBeenCalledOnce();
@@ -118,4 +146,14 @@ it("reports a failed load with fixed wording and exits without showing the windo
   expect(f.dialog.showErrorBox).toHaveBeenCalledExactlyOnceWith(S.app.name, S.app.openFailed);
   expect(f.app.exit).toHaveBeenCalledExactlyOnceWith(1);
   expect(f.Window.instances[0].show).not.toHaveBeenCalled();
+});
+
+it("reports a data-directory startup failure without opening a window", async () => {
+  const f = fixture();
+  await fs.writeFile(join(root, "CodecAI"), "Not a directory");
+  await runDesktop(f.electron);
+  expect(f.app.whenReady).toHaveBeenCalledOnce();
+  expect(f.Window.instances).toHaveLength(0);
+  expect(f.dialog.showErrorBox).toHaveBeenCalledExactlyOnceWith(S.app.name, S.app.openFailed);
+  expect(f.app.exit).toHaveBeenCalledWith(1);
 });

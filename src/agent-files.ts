@@ -1,0 +1,230 @@
+import fs from "node:fs/promises";
+import type { Stats } from "node:fs";
+import { dirname, join, resolve } from "node:path";
+import { randomUUID } from "node:crypto";
+import type { Agent } from "./agents/agent.js";
+import { agentSlug, record, recoverAgent, validAgentId, validAgentInput, validApiKey } from "./agents/agent-validation.js";
+import { configToHarness, harnessToConfig } from "./agents/harness-config.js";
+import { AgentStorageError } from "./agents/bridge.js";
+import { KeychainError, type Keychain } from "./keychain.js";
+
+const json = (value: unknown) => JSON.stringify(value, null, 2) + "\n";
+const missing = (error: unknown) => (error as NodeJS.ErrnoException)?.code === "ENOENT";
+const keyReference = (value: unknown) => record(value).apiKey === "keychain";
+function parseJson(raw: string | undefined): unknown {
+  try { return raw === undefined ? undefined : JSON.parse(raw); }
+  catch { return undefined; }
+}
+function createdAt(identity: unknown): string {
+  const value = record(identity).createdAt;
+  return typeof value === "string" && Number.isFinite(Date.parse(value)) ? value : new Date(0).toISOString();
+}
+
+export class AgentFileStore {
+  private readonly root: string;
+  private readonly agentsDirectory: string;
+  private writes: Promise<unknown> = Promise.resolve();
+
+  constructor(root: string, private readonly keychain: Keychain) {
+    this.root = resolve(root);
+    this.agentsDirectory = join(this.root, "agents");
+  }
+
+  async initialize(): Promise<void> {
+    for (const path of [this.root, this.agentsDirectory, join(this.root, "projects")]) {
+      const info = await this.stat(path);
+      if (info && !info.isDirectory()) throw new AgentStorageError("storage");
+      if (!info) await fs.mkdir(path, { recursive: true });
+    }
+    await Promise.all((await fs.readdir(this.agentsDirectory, { withFileTypes: true }))
+      .filter((entry) => entry.isDirectory() && entry.name.startsWith(".tmp-"))
+      .map((entry) => this.remove(join(this.agentsDirectory, entry.name))));
+  }
+
+  private queued<T>(operation: () => Promise<T>): Promise<T> {
+    const result = this.writes.then(operation);
+    this.writes = result.catch(() => {});
+    return result;
+  }
+
+  private folder(id: string): string {
+    return join(this.agentsDirectory, id);
+  }
+
+  /** Check every component inside userData before accessing a path. Never follow links. */
+  private async stat(path: string): Promise<Stats | undefined> {
+    if (path !== this.root) {
+      const parent = await this.stat(dirname(path));
+      if (!parent) return undefined;
+      if (!parent.isDirectory()) throw new AgentStorageError("storage");
+    }
+    try {
+      const info = await fs.lstat(path);
+      if (info.isSymbolicLink()) throw new AgentStorageError("storage");
+      return info;
+    } catch (error) { if (missing(error)) return undefined; throw error; }
+  }
+
+  private async remove(path: string): Promise<void> {
+    if (await this.stat(path)) await fs.rm(path, { recursive: true, force: true });
+  }
+
+  private async readFile(path: string): Promise<string | undefined> {
+    try {
+      if (!(await this.stat(path))?.isFile()) return undefined;
+      return await fs.readFile(path, "utf8");
+    } catch (error) { if (missing(error)) return undefined; throw error; }
+  }
+
+  private async readAgent(id: string): Promise<Agent | null> {
+    const folder = this.folder(id);
+    const [identityRaw, backendRaw, config, skills, tools, memory] = await Promise.all([
+      "identity.json", "backend.json", "harness.md", "skills.json", "tools.json", "memory/config.json",
+    ].map((name) => this.readFile(join(folder, name))));
+    const identity = parseJson(identityRaw);
+    const backend = parseJson(backendRaw);
+    const harness = config === undefined ? undefined : configToHarness(config);
+    return recoverAgent({
+      id, identity, backend, skills: parseJson(skills), tools: parseJson(tools), memory: parseJson(memory),
+      harness: harness?.ok ? harness.harness : undefined,
+      createdAt: createdAt(identity), hasApiKey: keyReference(backend),
+    });
+  }
+
+  list(): Promise<Agent[]> {
+    return this.queued(async () => {
+      const info = await this.stat(this.agentsDirectory);
+      if (!info) return [];
+      if (!info.isDirectory()) throw new AgentStorageError("storage");
+      const entries = await fs.readdir(this.agentsDirectory, { withFileTypes: true });
+      const agents = await Promise.all(entries.filter((entry) => entry.isDirectory() && validAgentId(entry.name))
+        .map(async (entry) => {
+          try { return await this.readAgent(entry.name); }
+          catch { return null; }
+        }));
+      return agents.filter((agent): agent is Agent => agent !== null)
+        .sort((a, b) => Date.parse(a.createdAt) - Date.parse(b.createdAt) || a.id.localeCompare(b.id));
+    });
+  }
+
+  private files(agent: Agent): Record<string, string> {
+    return {
+      "identity.json": json({ ...agent.identity, createdAt: agent.createdAt }),
+      "harness.md": harnessToConfig(agent.harness),
+      "skills.json": json(agent.skills),
+      "tools.json": json(agent.tools),
+      "memory/config.json": json(agent.memory),
+      // Publish a new key reference only after all other files have been written.
+      "backend.json": json({ ...agent.backend, apiKey: agent.hasApiKey ? "keychain" : null }),
+    };
+  }
+
+  private async writeFiles(folder: string, files: Record<string, string>, current: Record<string, string | undefined>): Promise<void> {
+    const pending: [string, string][] = [];
+    try {
+      for (const [name, content] of Object.entries(files)) {
+        const path = join(folder, name);
+        const previous = Object.hasOwn(current, name) ? current[name] : await this.readFile(path);
+        if (previous === content) continue;
+        const temporary = join(dirname(path), `.tmp-${randomUUID()}`);
+        await this.stat(temporary);
+        pending.push([temporary, path]);
+        await fs.writeFile(temporary, content, { encoding: "utf8", flag: "wx", mode: 0o600 });
+      }
+      // All writes must succeed before any original file is replaced. Backend is last.
+      for (const [temporary, path] of pending) {
+        await this.stat(temporary);
+        await this.stat(path);
+        await fs.rename(temporary, path);
+      }
+    } finally {
+      await Promise.all(pending.map(([temporary]) => this.remove(temporary)));
+    }
+  }
+
+  async save(input: unknown, apiKey?: unknown): Promise<Agent> {
+    if (!validAgentInput(input) || !validApiKey(apiKey)) throw new AgentStorageError("invalid");
+    return this.queued(async () => {
+      if (!(await this.stat(this.agentsDirectory))?.isDirectory()) throw new AgentStorageError("storage");
+      const updating = "id" in input;
+      let id: string;
+      const current: Record<string, string | undefined> = {};
+      if (updating) {
+        id = input.id;
+        const folder = this.folder(id);
+        const info = await this.stat(folder);
+        if (!info) throw new AgentStorageError("invalid");
+        if (!info.isDirectory()) throw new AgentStorageError("storage");
+        [current["identity.json"], current["backend.json"]] = await Promise.all([
+          this.readFile(join(folder, "identity.json")), this.readFile(join(folder, "backend.json")),
+        ]);
+        const name = record(parseJson(current["identity.json"])).name;
+        if (typeof name !== "string" || !name.trim()) throw new AgentStorageError("invalid");
+      } else {
+        const slug = agentSlug(input.identity.name);
+        id = slug;
+        for (let suffix = 2; await this.stat(this.folder(id)); suffix++) id = `${slug}-${suffix}`;
+      }
+      const hadKey = keyReference(parseJson(current["backend.json"]));
+      const agent: Agent = {
+        ...input, id, createdAt: updating ? createdAt(parseJson(current["identity.json"])) : new Date().toISOString(),
+        hasApiKey: !!apiKey || hadKey,
+      };
+      let previousKey: string | undefined;
+      let keyWritten = false;
+      let temporary: string | undefined;
+      try {
+        if (apiKey) {
+          if (hadKey) previousKey = await this.keychain.get(id);
+          await this.keychain.set(id, apiKey);
+          keyWritten = true;
+        }
+        const folder = this.folder(id);
+        if (!updating) temporary = await fs.mkdtemp(join(this.agentsDirectory, ".tmp-"));
+        const destination = temporary ?? folder;
+        const memory = join(destination, "memory");
+        const info = await this.stat(memory);
+        if (info && !info.isDirectory()) throw new AgentStorageError("storage");
+        if (!info) await fs.mkdir(memory);
+        await this.writeFiles(destination, this.files(agent), current);
+        if (temporary) {
+          await this.stat(temporary);
+          await this.stat(folder);
+          await fs.rename(temporary, folder);
+          temporary = undefined;
+        }
+        return agent;
+      } catch (error) {
+        if (keyWritten) {
+          try {
+            if (previousKey !== undefined) await this.keychain.set(id, previousKey);
+            else await this.keychain.delete(id);
+          } catch { /* Cleanup is best effort; never propagate keychain tool output. */ }
+        }
+        if (error instanceof KeychainError) throw new AgentStorageError("keychain");
+        throw error;
+      } finally {
+        if (temporary) await this.remove(temporary);
+      }
+    });
+  }
+
+  async delete(id: unknown): Promise<void> {
+    if (!validAgentId(id)) throw new AgentStorageError("invalid");
+    return this.queued(async () => {
+      const folder = this.folder(id);
+      const info = await this.stat(folder);
+      if (!info) return;
+      if (!info.isDirectory()) throw new AgentStorageError("storage");
+      const hadKey = keyReference(parseJson(await this.readFile(join(folder, "backend.json"))));
+      const temporary = join(this.agentsDirectory, `.tmp-${randomUUID()}`);
+      await this.stat(temporary);
+      await fs.rename(folder, temporary);
+      if (hadKey) {
+        try { await this.keychain.delete(id); } catch { /* The agent is already hidden. */ }
+      }
+      // The agent is already gone from the library; initialize() removes leftovers on the next start.
+      try { await this.remove(temporary); } catch { /* Best effort. */ }
+    });
+  }
+}

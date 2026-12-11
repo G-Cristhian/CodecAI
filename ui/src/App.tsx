@@ -1,4 +1,4 @@
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import { BookOpen, Bot, Folder, Plus } from "lucide-react";
 import { ToggleGroup } from "radix-ui";
 import { S } from "../../src/strings";
@@ -6,8 +6,9 @@ import { Button } from "./components/ui/button";
 import { Card } from "./components/ui/card";
 import { Badge } from "./components/ui/badge";
 import { AgentBuilder } from "./agent-builder";
-import { listAgents, saveAgent } from "./lib/agent-store";
-import { BACKENDS } from "./lib/agent-data";
+import { deleteAgent, listAgents, saveAgent } from "./lib/agent-store";
+import type { Agent } from "../../src/agents/agent.js";
+import { BACKENDS } from "../../src/agents/agent-data.js";
 import { useTheme } from "./lib/theme";
 import { useHashRouter } from "./lib/hash-router";
 import { Dialog, DialogClose, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from "./components/ui/dialog";
@@ -21,7 +22,32 @@ const sections = [
 export function App() {
   const [theme, setTheme] = useTheme();
   const router = useHashRouter();
-  const [agents, setAgents] = useState(listAgents);
+  const [agents, setAgents] = useState<Agent[]>([]);
+  const [loadError, setLoadError] = useState(false);
+  const [pendingDelete, setPendingDelete] = useState<Agent | null>(null);
+  const [deleting, setDeleting] = useState(false);
+  const [deleteError, setDeleteError] = useState(false);
+  useEffect(() => {
+    let cancelled = false;
+    void listAgents().then((saved) => {
+      if (!cancelled) setAgents(saved);
+    }).catch(() => {
+      if (!cancelled) setLoadError(true);
+    });
+    return () => { cancelled = true; };
+  }, []);
+
+  async function confirmDelete() {
+    if (!pendingDelete || deleting) return;
+    setDeleting(true);
+    setDeleteError(false);
+    try {
+      await deleteAgent(pendingDelete.id);
+      setAgents((current) => current.filter((agent) => agent.id !== pendingDelete.id));
+      setPendingDelete(null);
+    } catch { setDeleteError(true); }
+    finally { setDeleting(false); }
+  }
 
   return (
     <div className="app-shell">
@@ -48,6 +74,7 @@ export function App() {
                 <h3>{agent.identity.name}</h3>
                 <Hint>{agent.identity.role || S.library.noRole}</Hint>
                 <Badge>{BACKENDS[agent.backend.id].label}</Badge>
+                <Button type="button" size="sm" variant="outline" onClick={() => { setDeleteError(false); setPendingDelete(agent); }}>{S.library.delete}</Button>
               </Card>
             </li>)}
           </ul>
@@ -69,10 +96,11 @@ export function App() {
         </ToggleGroup.Root>
       </aside>
       <main className="page-content">
+        {loadError && <Hint error>{S.library.loadError}</Hint>}
         {router.route === "#/agents/new" ? <AgentBuilder onDirtyChange={(dirty) => { router.dirty.current = dirty; }}
-          onCancel={() => router.leave("#/")} onSave={(agent) => {
-            setAgents(saveAgent(agent));
-            router.leave("#/");
+          onCancel={() => router.leave("#/")} onSaved={() => router.leave("#/")} onSave={async (agent, apiKey) => {
+            const saved = await saveAgent(agent, apiKey);
+            setAgents((current) => [...current.filter((agent) => agent.id !== saved.id), saved]);
           }} /> : <>
           {router.route !== "#/projects" && <section aria-labelledby="agent-library-title">
             <Card className="gap-4 p-5">
@@ -95,6 +123,20 @@ export function App() {
             </Card>
           </section>}
         </>}
+        <Dialog open={pendingDelete !== null} onOpenChange={(open) => { if (!open && !deleting) setPendingDelete(null); }}>
+          <DialogContent className="confirm-dialog">
+            <DialogHeader>
+              <DialogTitle>{S.library.deleteTitle}</DialogTitle>
+              <DialogDescription>{S.library.deleteDescription}</DialogDescription>
+            </DialogHeader>
+            <p>{pendingDelete?.identity.name}</p>
+            {deleteError && <Hint error>{S.library.deleteError}</Hint>}
+            <DialogFooter>
+              <DialogClose asChild><Button type="button" variant="outline" disabled={deleting}>{S.library.keep}</Button></DialogClose>
+              <Button type="button" disabled={deleting} onClick={confirmDelete}>{S.library.delete}</Button>
+            </DialogFooter>
+          </DialogContent>
+        </Dialog>
         <Dialog open={router.pendingRoute !== null} onOpenChange={(open) => { if (!open) router.stay(); }}>
           <DialogContent className="confirm-dialog">
             <DialogHeader>

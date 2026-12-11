@@ -3,8 +3,8 @@ import { S } from "../../../src/strings";
 import { Button } from "../components/ui/button";
 import { Dialog, DialogClose, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from "../components/ui/dialog";
 import { Textarea } from "../components/ui/textarea";
-import { HARNESS_BLOCKS, TEMPLATES, type TemplateId } from "../lib/agent-data";
-import type { Harness } from "../lib/agent";
+import { HARNESS_BLOCKS, TEMPLATES, type TemplateId } from "../../../src/agents/agent-data.js";
+import type { Harness } from "../../../src/agents/agent.js";
 import { CheckRow, Field, Hint } from "../shared";
 
 interface HarnessEditorProps {

@@ -10,5 +10,5 @@
       "@/*": ["./ui/src/*"]
     }
   },
-  "include": ["src", "test", "vitest.config.ts"]
+  "include": ["src", "test", "ui/src/bridge.d.ts", "vitest.config.ts"]
 }

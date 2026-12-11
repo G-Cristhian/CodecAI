@@ -1,10 +1,13 @@
 import type * as Electron from "electron";
 import { fileURLToPath } from "node:url";
+import { AgentFileStore } from "./agent-files.js";
+import { registerAgentHandlers } from "./agent-ipc.js";
+import { createSystemKeychain } from "./keychain.js";
 import { S } from "./strings.js";
 
-type Desktop = Pick<typeof Electron, "app" | "BrowserWindow" | "Menu" | "dialog">;
+type Desktop = Pick<typeof Electron, "app" | "BrowserWindow" | "Menu" | "dialog" | "ipcMain">;
 
-export async function runDesktop({ app, BrowserWindow, Menu, dialog }: Desktop): Promise<void> {
+export async function runDesktop({ app, BrowserWindow, Menu, dialog, ipcMain }: Desktop): Promise<void> {
   app.setName(S.app.name);
   if (!app.requestSingleInstanceLock()) {
     app.quit();
@@ -22,9 +25,10 @@ export async function runDesktop({ app, BrowserWindow, Menu, dialog }: Desktop):
   for (const signal of ["SIGINT", "SIGTERM"] as const) {
     process.on(signal, () => app.quit());
   }
-
   try {
     await app.whenReady();
+    const store = new AgentFileStore(app.getPath("userData"), createSystemKeychain());
+    await store.initialize();
     Menu.setApplicationMenu(null);
     window = new BrowserWindow({
       title: S.app.name,
@@ -35,18 +39,21 @@ export async function runDesktop({ app, BrowserWindow, Menu, dialog }: Desktop):
       show: false,
       autoHideMenuBar: true,
       webPreferences: {
+        preload: fileURLToPath(new URL("./preload.cjs", import.meta.url)),
         contextIsolation: true,
         nodeIntegration: false,
         sandbox: true,
       },
     });
+    const page = new URL("./ui/index.html", import.meta.url);
+    registerAgentHandlers(ipcMain, window.webContents, store);
     window.setMenu(null);
     window.on("page-title-updated", (event) => event.preventDefault());
     window.webContents.on("will-navigate", (event) => event.preventDefault());
     window.webContents.on("will-redirect", (event) => event.preventDefault());
     window.webContents.setWindowOpenHandler(() => ({ action: "deny" }));
     window.webContents.session.setPermissionRequestHandler((_contents, _permission, callback) => callback(false));
-    await window.loadFile(fileURLToPath(new URL("./ui/index.html", import.meta.url)));
+    await window.loadFile(fileURLToPath(page));
     if (!window.isDestroyed()) window.show();
   } catch {
     dialog.showErrorBox(S.app.name, S.app.openFailed);

@@ -6,6 +6,13 @@ An agent factory for developers and students.
 New Agent opens the Agent Builder, where you can configure and save an agent.
 The New Project button is a placeholder.
 
+Agents are saved as readable files in one folder per agent under Electron's
+app data directory: `~/.config/CodecAI/agents/` on Linux,
+`~/Library/Application Support/CodecAI/agents/` on macOS, and
+`%APPDATA%/CodecAI/agents/` on Windows. API keys go to the system keychain
+through `secret-tool` on Linux or `security` on macOS. Saving without a key
+also works when a keychain is unavailable.
+
 ## Requirements
 
 - Node.js `^20.19.0 || >=22.12.0` and npm.

@@ -3,7 +3,7 @@ import { ArrowDown, ArrowUp, GripVertical, Plus, X } from "lucide-react";
 import { S } from "../../../src/strings";
 import { Hint } from "../shared";
 import { Button } from "../components/ui/button";
-import { SKILLS, type SkillId } from "../lib/agent-data";
+import { SKILLS, type SkillId } from "../../../src/agents/agent-data.js";
 
 const SKILL_DRAG_TYPE = "application/x-codecai-skill";
 
