@@ -1,5 +1,5 @@
 import { contextBridge, ipcRenderer } from "electron";
-import type { LoomBridge } from "./agents/bridge.js";
+import type { LoomBridge } from "./bridge.js";
 
 // Sandboxed preloads can require Electron only. All other imports must be types.
 const bridge: LoomBridge = {

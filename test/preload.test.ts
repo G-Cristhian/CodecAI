@@ -8,7 +8,7 @@ import { fileURLToPath } from "node:url";
 import { expect, it, vi } from "vitest";
 import { AgentFileStore } from "../src/agent-files.js";
 import { ProjectFileStore } from "../src/project-files.js";
-import type { LoomBridge } from "../src/agents/bridge.js";
+import type { LoomBridge } from "../src/bridge.js";
 import { agentInput, draft, fakeKeychain, files, ipcFixture } from "./agent-fixtures.js";
 
 it("runs a sandbox-compatible preload through the IPC handlers and a real file store", async () => {

@@ -23,7 +23,8 @@ export function AgentBuilder({ onExit, ...actions }: AgentFormProps) {
 
   return (
     <div className="builder">
-      <FormHeader title={S.builder.title} description={S.builder.description} saveLabel={S.builder.save} form={form} onExit={onExit} />
+      <FormHeader title={S.builder.title} description={S.builder.description} saveLabel={S.builder.save}
+        saving={form.saving} error={form.saveError || form.rawError} onSave={form.save} onCancel={onExit} />
       <Tabs orientation="vertical" value={section} onValueChange={setSection} className="builder-layout">
         <TabsList aria-label={S.builder.navigation} className="sticky top-[calc(var(--topbar-h)+24px)] w-full self-start gap-2">
           {SECTIONS.map(({ id, icon: Icon }) => <TabsTrigger key={id} value={id} className="gap-2 p-2">

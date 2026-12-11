@@ -3,7 +3,7 @@ import { join } from "node:path";
 import type { IpcMainInvokeEvent, WebContents } from "electron";
 import { vi } from "vitest";
 import { agentDraft, createAgentDraft, type Agent, type AgentDraft, type SavedAgent } from "../src/agents/agent.js";
-import type { AgentResult } from "../src/agents/bridge.js";
+import type { StorageResult } from "../src/storage-result.js";
 import { registerAgentHandlers } from "../src/agent-ipc.js";
 import { registerProjectHandlers } from "../src/project-ipc.js";
 import { NEW_AGENT_ROUTE } from "../ui/src/lib/hash-router";
@@ -55,7 +55,7 @@ export function ipcFixture(store: Parameters<typeof registerAgentHandlers>[2], p
   const ipcMain = { handle: vi.fn((channel, handler) => { handlers.set(channel, handler); }) };
   registerAgentHandlers(ipcMain, contents as unknown as WebContents, store);
   if (projects) registerProjectHandlers(ipcMain, contents as unknown as WebContents, projects);
-  const invoke = async <T = unknown>(channel: string, ...args: unknown[]): Promise<AgentResult<T>> =>
-    handlers.get(channel)!(event, ...args) as Promise<AgentResult<T>>;
+  const invoke = async <T = unknown>(channel: string, ...args: unknown[]): Promise<StorageResult<T>> =>
+    handlers.get(channel)!(event, ...args) as Promise<StorageResult<T>>;
   return { page, frame, contents, event, handlers, ipcMain, invoke };
 }

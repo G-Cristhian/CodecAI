@@ -31,9 +31,8 @@ export async function runDesktop({ app, BrowserWindow, Menu, dialog, ipcMain }: 
     await app.whenReady();
     const root = app.getPath("userData");
     const store = new AgentFileStore(root, createSystemKeychain());
-    await store.initialize();
     const projects = new ProjectFileStore(root);
-    await projects.initialize();
+    await Promise.all([store.initialize(), projects.initialize()]);
     Menu.setApplicationMenu(null);
     window = new BrowserWindow({
       title: S.app.name,

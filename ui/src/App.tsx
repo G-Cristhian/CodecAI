@@ -28,6 +28,10 @@ const sections = [
   { route: "#/settings", placeholder: true, label: S.nav.settings, icon: Settings },
 ];
 
+function mergeProjects(current: SavedProject[], incoming: SavedProject[]): SavedProject[] {
+  return [...new Map([...current, ...incoming].map((project) => [project.id, project])).values()].sort(compareProjects);
+}
+
 export function App() {
   const [theme, setTheme] = useTheme();
   const router = useHashRouter();
@@ -52,9 +56,7 @@ export function App() {
   useEffect(() => {
     let cancelled = false;
     void listProjects().then((saved) => {
-      if (!cancelled) setProjects((current) => [
-        ...saved, ...current.filter((project) => !saved.some((loaded) => loaded.id === project.id)),
-      ].sort(compareProjects));
+      if (!cancelled) setProjects((current) => mergeProjects(current, saved));
     }).catch(() => {
       if (!cancelled) setProjectLoadError(true);
     });
@@ -87,7 +89,7 @@ export function App() {
 
   async function persistProject(input: ProjectInput) {
     const saved = await createProject(input);
-    setProjects((current) => [...current.filter((project) => project.id !== saved.id), saved].sort(compareProjects));
+    setProjects((current) => mergeProjects(current, [saved]));
   }
 
   let content: ReactNode;
@@ -126,7 +128,7 @@ export function App() {
       {router.route !== "#/agents" && <section aria-labelledby="projects-title">
         <Card className="gap-4 p-5">
           <h1 id="projects-title">{S.nav.projects}</h1>
-          {projects.length ? <ProjectList projects={projects} /> : <EmptyState>
+          {projects.length ? <Hint>{S.projects.saved}</Hint> : <EmptyState>
             <Folder aria-hidden="true" className="empty-icon" />
             <p>{S.home.noProjects}</p>
           </EmptyState>}

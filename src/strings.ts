@@ -24,7 +24,8 @@ export const S = {
   theme: { label: "Theme", auto: "Auto", light: "Light", dark: "Dark" },
   projects: {
     description: "Choose a type, then add your project details.",
-    type: "Project type", save: "Save Project", cancel: "Cancel",
+    type: "Project type", save: "Save Project",
+    saved: "Your saved projects are in the sidebar.",
     nameError: "Enter a name before saving your project.",
     invalidError: "Check your project fields and try again.",
     saveError: "Your project could not be saved. Check that the app can write to its data folder and try again.",

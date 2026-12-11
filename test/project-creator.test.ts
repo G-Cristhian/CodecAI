@@ -2,7 +2,7 @@
 import { createElement } from "react";
 import { act, cleanup, render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
-import { afterEach, expect, it } from "vitest";
+import { afterEach, expect, it, vi } from "vitest";
 import { App } from "../ui/src/App";
 import { NEW_PROJECT_ROUTE } from "../ui/src/lib/hash-router";
 import { S } from "../src/strings.js";
@@ -13,6 +13,7 @@ import { installFakeBridge, select, textbox } from "./fake-bridge.js";
 
 afterEach(() => {
   cleanup();
+  vi.restoreAllMocks();
   localStorage.clear();
   history.replaceState(null, "", "#/");
   document.documentElement.removeAttribute("data-theme");
@@ -85,7 +86,7 @@ it("shows an inline error and focuses the name without calling the bridge", asyn
   expect(await bridge.projectStore.list()).toEqual([]);
 });
 
-it("saves only selected-type fields and returns home with the project in both lists", async () => {
+it("saves only selected-type fields and returns home with one sidebar card and a hint", async () => {
   const { user, bridge } = await openCreator();
   await user.click(screen.getByRole("radio", { name: S.projects.types.code }));
   await user.type(textbox(S.projects.fields.name), "  First project  ");
@@ -96,25 +97,31 @@ it("saves only selected-type fields and returns home with the project in both li
   await user.click(screen.getByRole("button", { name: S.projects.save }));
   await waitFor(() => expect(location.hash).toBe("#/"));
   expect(bridge.projects.create).toHaveBeenCalledExactlyOnceWith({ type: "writing", name: "First project", writingType: "blog", audience: "", description: "Shared brief", additionalContext: "" });
-  for (const area of [screen.getByRole("complementary"), screen.getByRole("main")]) {
-    const region = within(area).getByRole("region", { name: S.nav.projects });
-    expect(within(region).getByRole("heading", { name: "First project" })).toBeTruthy();
-    expect(within(region).getByText("Writing")).toBeTruthy();
-  }
+  const region = within(screen.getByRole("complementary")).getByRole("region", { name: S.nav.projects });
+  expect(within(region).getByRole("heading", { name: "First project" })).toBeTruthy();
+  expect(within(region).getByText("Writing")).toBeTruthy();
+  const home = within(screen.getByRole("main")).getByRole("region", { name: S.nav.projects });
+  expect(within(home).getByText(S.projects.saved)).toBeTruthy();
+  expect(within(home).queryByRole("list")).toBeNull();
+  expect(screen.getAllByRole("heading", { name: "First project", level: 3 })).toHaveLength(1);
   expect(screen.queryByRole("dialog")).toBeNull();
   expect(screen.queryByText(S.home.noProjects)).toBeNull();
   expect(screen.getByRole("link", { name: S.home.newProject })).toBeTruthy();
   expect(await bridge.projectStore.list()).toHaveLength(1);
 });
 
-it.each(["result", "rejection"])("keeps the form and input on a bridge %s failure, then allows retry", async (kind) => {
+it.each(["storage", "invalid", "keychain", "rejection"] as const)("keeps the form and input on a bridge %s failure, then allows retry", async (kind) => {
   const { user, bridge } = await openCreator();
   await user.click(screen.getByRole("radio", { name: S.projects.types.other }));
   await user.type(textbox(S.projects.fields.name), "Keep my draft");
-  if (kind === "result") bridge.projects.create.mockResolvedValueOnce({ ok: false, code: "storage" });
-  else bridge.projects.create.mockRejectedValueOnce(new Error("Private details"));
+  const log = vi.spyOn(console, "error").mockImplementation(() => {});
+  if (kind === "rejection") bridge.projects.create.mockRejectedValueOnce(new Error("Private details"));
+  else bridge.projects.create.mockResolvedValueOnce({ ok: false, code: kind });
   await user.click(screen.getByRole("button", { name: S.projects.save }));
-  expect((await screen.findByRole("alert")).textContent).toBe(S.projects.saveError);
+  const expected = kind === "storage" ? S.projects.saveError : kind === "invalid" ? S.projects.invalidError : S.common.error;
+  expect((await screen.findByRole("alert")).textContent).toBe(expected);
+  if (kind === "keychain" || kind === "rejection") expect(log).toHaveBeenCalledExactlyOnceWith(expect.any(Error));
+  else expect(log).not.toHaveBeenCalled();
   expect(textbox(S.projects.fields.name).value).toBe("Keep my draft");
   expect(location.hash).toBe(NEW_PROJECT_ROUTE);
   expect(await bridge.projectStore.list()).toEqual([]);
@@ -127,7 +134,7 @@ it("cancels a filled form without saving or showing a prompt", async () => {
   const { user, bridge } = await openCreator();
   await user.click(screen.getByRole("radio", { name: S.projects.types.code }));
   await user.type(textbox(S.projects.fields.name), "Discard me");
-  await user.click(screen.getByRole("button", { name: S.projects.cancel }));
+  await user.click(screen.getByRole("button", { name: S.builder.cancel }));
   expect(location.hash).toBe("#/");
   expect(screen.queryByRole("dialog")).toBeNull();
   expect(bridge.projects.create).not.toHaveBeenCalled();
@@ -153,6 +160,32 @@ it("uses the existing unsaved prompt for sidebar navigation and clears it on dis
   expect(bridge.projects.create).not.toHaveBeenCalled();
 });
 
+it.each(["type only", "whitespace", "cleared"])("leaves a %s draft without an unsaved prompt", async (kind) => {
+  const { user, bridge } = await openCreator();
+  await user.click(screen.getByRole("radio", { name: S.projects.types.code }));
+  if (kind === "whitespace") await user.type(textbox(S.projects.fields.description), "  {Enter}  ");
+  if (kind === "cleared") {
+    await user.type(textbox(S.projects.fields.framework), "TypeScript");
+    await user.clear(textbox(S.projects.fields.framework));
+  }
+  await user.click(screen.getByRole("radio", { name: S.projects.types.other }));
+  expect(screen.queryByRole("dialog")).toBeNull();
+  await user.click(screen.getByRole("link", { name: S.nav.projects }));
+  expect(location.hash).toBe("#/projects");
+  expect(screen.queryByRole("dialog")).toBeNull();
+  expect(bridge.projects.create).not.toHaveBeenCalled();
+});
+
+it("prompts after typing an optional field even when switching to a type without it", async () => {
+  const { user } = await openCreator();
+  await user.click(screen.getByRole("radio", { name: S.projects.types.code }));
+  await user.type(textbox(S.projects.fields.framework), "TypeScript");
+  await user.click(screen.getByRole("radio", { name: S.projects.types.other }));
+  expect(screen.queryByRole("dialog")).toBeNull();
+  await user.click(screen.getByRole("link", { name: S.nav.projects }));
+  expect(await screen.findByRole("dialog", { name: S.builder.leaveTitle })).toBeTruthy();
+});
+
 it("loads projects with type badges below agents on startup, using non-link items", async () => {
   const bridge = await installFakeBridge([savedAgent()], PROJECT_TYPE_IDS.map((type) => ({ type, name: `${type} sample` })));
   render(createElement(App));
@@ -163,7 +196,7 @@ it("loads projects with type badges below agents on startup, using non-link item
     expect(heading.closest("a")).toBeNull();
     expect(within(heading.closest("li")!).getByText(S.projects.types[type])).toBeTruthy();
   }
-  expect(sidebar.getByRole("heading", { name: "Ada" })).toBeTruthy();
+  expect(await sidebar.findByRole("heading", { name: "Ada" })).toBeTruthy();
   expect(sidebar.getAllByRole("region").map((region) => region.getAttribute("aria-labelledby"))).toEqual(["sidebar-library-title", "sidebar-projects-title"]);
   expect(bridge.projects.list).toHaveBeenCalledOnce();
 });
@@ -189,7 +222,7 @@ it("retains a newly saved project when the startup list finishes later", async (
   await user.click(screen.getByRole("button", { name: S.projects.save }));
   await waitFor(() => expect(location.hash).toBe("#/"));
   await act(async () => { load.resolve({ ok: true, value: [] }); });
-  expect(screen.getAllByRole("heading", { name: "Keep the new project" })).toHaveLength(2);
+  expect(screen.getAllByRole("heading", { name: "Keep the new project" })).toHaveLength(1);
 });
 
 it("blocks duplicate saves and keeps a new draft open when an earlier save finishes", async () => {

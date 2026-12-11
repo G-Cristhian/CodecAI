@@ -4,6 +4,7 @@ import { join } from "node:path";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import { ProjectFileStore } from "../src/project-files.js";
 import { PROJECT_FIELDS, PROJECT_TYPE_IDS } from "../src/projects/project.js";
+import { deferred } from "./agent-fixtures.js";
 
 let root: string;
 let store: ProjectFileStore;
@@ -85,6 +86,32 @@ it("uses project as the slug fallback and leaves existing files and broken folde
   expect(await fs.readFile(join(root, "projects", "project"), "utf8")).toBe("Keep this file");
 });
 
+it.each(["file", "symlink"])("reserves a slug occupied by a %s and saves with the -2 suffix", async (kind) => {
+  const occupied = join(root, "projects", "taken");
+  const target = join(root, "target");
+  if (kind === "file") await fs.writeFile(occupied, "Keep this file");
+  else await fs.symlink(target, occupied);
+  const saved = await store.create({ type: "other", name: "Taken" });
+  expect(saved.id).toBe("taken-2");
+  expect(await store.list()).toEqual([saved]);
+  if (kind === "file") expect(await fs.readFile(occupied, "utf8")).toBe("Keep this file");
+  else expect(await fs.readlink(occupied)).toBe(target);
+});
+
+it("skips non-slug folders while retaining maximum-length slugs and collision suffixes", async () => {
+  const input = { type: "other", name: "a".repeat(100) };
+  const first = await store.create(input);
+  const second = await store.create(input);
+  expect(first.id).toBe("a".repeat(64));
+  expect(second.id).toBe("a".repeat(64) + "-2");
+  for (const name of ["Uppercase", "has space", "under_score", "-leading", "trailing-", "two--hyphens", "newline\n", "a".repeat(65), "a".repeat(64) + "-word"]) {
+    const folder = join(root, "projects", name);
+    await fs.mkdir(folder);
+    await fs.writeFile(join(folder, "project.json"), JSON.stringify(first));
+  }
+  expect(await store.list()).toEqual([first, second]);
+});
+
 it("lists by creation time then name and skips broken, missing, invalid and temporary entries", async () => {
   vi.useFakeTimers({ toFake: ["Date"] });
   vi.setSystemTime(new Date("2026-01-02T00:00:00.000Z"));
@@ -93,8 +120,9 @@ it("lists by creation time then name and skips broken, missing, invalid and temp
   vi.setSystemTime(new Date("2026-01-01T00:00:00.000Z"));
   const first = await store.create({ type: "code", name: "First" });
   for (const [name, content] of Object.entries({
-    broken: "{", missing: undefined, empty: "{}", wrongType: JSON.stringify({ ...a, type: "unknown" }),
-    noName: JSON.stringify({ ...a, name: "" }), badDate: JSON.stringify({ ...a, createdAt: "yesterday" }),
+    broken: "{", missing: undefined, empty: "{}", "wrong-type": JSON.stringify({ ...a, type: "unknown" }),
+    "no-name": JSON.stringify({ ...a, name: "" }), "bad-date": JSON.stringify({ ...a, createdAt: "yesterday" }),
+    "noncanonical-date": JSON.stringify({ ...a, createdAt: "2026-01-02T00:00:00Z" }),
     ".tmp-leftover": JSON.stringify(a),
   })) {
     const folder = join(root, "projects", name);
@@ -152,11 +180,44 @@ it("removes leftover temporary directories on startup without removing saved pro
 
 it("cleans a failed write and keeps the write queue usable", async () => {
   const originalWrite = fs.writeFile;
-  const write = vi.spyOn(fs, "writeFile").mockImplementationOnce(originalWrite).mockRejectedValueOnce(new Error("Disk full"));
-  await expect(store.create({ type: "code", name: "Retry" })).rejects.toThrow("Disk full");
+  const originalError = new Error("Disk full");
+  const write = vi.spyOn(fs, "writeFile").mockImplementationOnce(originalWrite).mockRejectedValueOnce(originalError);
+  await expect(store.create({ type: "code", name: "Retry" })).rejects.toBe(originalError);
   expect(await fs.readdir(join(root, "projects"))).toEqual([]);
   write.mockRestore();
   expect((await store.create({ type: "code", name: "Retry" })).id).toBe("retry");
+});
+
+it("waits for pending file writes before cleaning a failed project", async () => {
+  const paused = deferred();
+  const started = deferred();
+  const originalWrite = fs.writeFile;
+  const originalError = new Error("Disk full");
+  vi.spyOn(fs, "writeFile").mockImplementationOnce(async (...args) => {
+    started.resolve();
+    await paused.promise;
+    return originalWrite(...args);
+  }).mockRejectedValueOnce(originalError);
+  const remove = vi.spyOn(fs, "rm");
+  const saving = store.create({ type: "code", name: "Retry" });
+  const result = expect(saving).rejects.toBe(originalError);
+  try {
+    await started.promise;
+    expect(remove).not.toHaveBeenCalled();
+  } finally { paused.resolve(); }
+  await result;
+  expect(await fs.readdir(join(root, "projects"))).toEqual([]);
+});
+
+it("preserves the original write error when cleanup fails and sweeps the leftover on startup", async () => {
+  const originalError = new Error("Disk full");
+  vi.spyOn(fs, "writeFile").mockRejectedValueOnce(originalError);
+  const remove = vi.spyOn(fs, "rm").mockRejectedValueOnce(new Error("Cleanup failed"));
+  await expect(store.create({ type: "other", name: "Retry" })).rejects.toBe(originalError);
+  expect(remove).toHaveBeenCalledOnce();
+  expect(await store.list()).toEqual([]);
+  await new ProjectFileStore(root).initialize();
+  expect(await fs.readdir(join(root, "projects"))).toEqual([]);
 });
 
 it("does not publish a project if the final folder rename fails", async () => {
@@ -164,6 +225,18 @@ it("does not publish a project if the final folder rename fails", async () => {
   await expect(store.create({ type: "other", name: "Incomplete" })).rejects.toThrow("Rename failed");
   expect(await fs.readdir(join(root, "projects"))).toEqual([]);
   expect(await store.list()).toEqual([]);
+});
+
+it("preserves a destination created while the project files were being written", async () => {
+  const originalWrite = fs.writeFile;
+  const destination = join(root, "projects", "taken");
+  vi.spyOn(fs, "writeFile").mockImplementationOnce(async (...args) => {
+    await fs.mkdir(destination);
+    return originalWrite(...args);
+  });
+  await expect(store.create({ type: "other", name: "Taken" })).rejects.toMatchObject({ code: "storage" });
+  expect(await fs.readdir(destination)).toEqual([]);
+  expect(await fs.readdir(join(root, "projects"))).toEqual(["taken"]);
 });
 
 it("skips symlink entries and refuses a linked projects root", async () => {
