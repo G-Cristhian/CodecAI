@@ -10,11 +10,9 @@ export const S = {
   profile: {
     agents: "Agents", breadcrumb: "Breadcrumb", breadcrumbSeparator: "/",
     edit: "Edit Agent", delete: "Delete Agent", lastUpdated: "Last updated", folder: "Folder",
-    showPrompt: "Show full prompt", hidePrompt: "Show less", emptyPrompt: "No instructions have been added.",
+    showPrompt: "Show full prompt", hidePrompt: "Show less",
     assignedTo: "Assigned to", assignmentNote: "Project assignments are managed from each project.",
     notFound: "Agent not found.", home: "Go home", loading: "Loading agent.",
-    permissions: { read: "Read only", write: "Read and write", off: "Off", full: "Full", allowed: "Allowed list" },
-    on: "On", off: "Off",
   },
   edit: { description: "Update your agent, then save your changes.", save: "Save changes" },
   home: {
@@ -40,10 +38,10 @@ export const S = {
     cancel: "Cancel",
     saveError: "Your agent could not be saved. Check that the app can write to its data folder and try again.",
     keychainError: "Your API key could not be stored in the system keychain. Check that the keychain is available or clear the API key field and try again.",
-    leaveTitle: "Discard this agent draft?",
+    leaveTitle: "Discard unsaved changes?",
     leaveDescription: "Your changes have not been saved. Leaving this form will discard them.",
     stay: "Keep editing",
-    discard: "Discard draft",
+    discard: "Discard changes",
     sections: { identity: "Identity", backend: "Backend", harness: "Harness", skills: "Skills", memory: "Memory", tools: "Tools", preview: "Preview" },
   },
   identity: {

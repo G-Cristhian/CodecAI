@@ -36,12 +36,6 @@ export function agentDraft(agent: AgentDraft): AgentDraft {
   return { identity, backend, harness, skills, memory, tools };
 }
 
-export function withoutAgentMetadata(value: unknown): unknown {
-  if (!value || typeof value !== "object" || Array.isArray(value)) return {};
-  const { updatedAt, folder, ...input } = value as Record<string, unknown>;
-  return input;
-}
-
 export function createAgentDraft(): AgentDraft {
   return {
     identity: { name: "", role: "", color: "blue" },

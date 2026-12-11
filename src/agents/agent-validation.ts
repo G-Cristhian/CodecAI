@@ -1,7 +1,7 @@
 import { hasControlCharacters } from "../text-validation.js";
 export { hasControlCharacters } from "../text-validation.js";
 import { AGENT_COLORS, BACKENDS, SKILLS, type BackendId } from "./agent-data.js";
-import { createAgentDraft, type Agent, type AgentInput } from "./agent.js";
+import { agentDraft, createAgentDraft, type Agent, type AgentInput } from "./agent.js";
 
 export function record(value: unknown): Record<string, unknown> {
   return value !== null && typeof value === "object" && !Array.isArray(value) ? value as Record<string, unknown> : {};
@@ -84,8 +84,7 @@ export function validAgentInput(value: unknown): value is AgentInput {
   });
   if (!recovered || (recovered.tools.files.enabled && !recovered.tools.files.directory.trim())) return false;
   if (updating) return sameShape(saved, recovered);
-  const { id, createdAt, hasApiKey, ...draft } = recovered;
-  return sameShape(saved, draft);
+  return sameShape(saved, agentDraft(recovered));
 }
 
 export function validApiKey(value: unknown): value is string | undefined {

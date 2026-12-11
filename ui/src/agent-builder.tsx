@@ -9,29 +9,21 @@ import { Field, Hint } from "./shared";
 import type { Harness } from "../../src/agents/agent.js";
 import { harnessToConfig } from "../../src/agents/harness-config.js";
 
+import { FormHeader } from "./builder/form-header";
 import { AgentFormSection, EDIT_SECTIONS } from "./builder/agent-form-section";
-import { useAgentForm, type AgentFormActions } from "./builder/use-agent-form";
+import { useAgentForm, type AgentFormProps } from "./builder/use-agent-form";
 
-const SECTIONS = [
-  { id: "identity", icon: User }, { id: "backend", icon: Plug },
-  { id: "harness", icon: Braces }, { id: "skills", icon: ListChecks },
-  { id: "memory", icon: Brain }, { id: "tools", icon: Wrench }, { id: "preview", icon: FlaskConical },
-] as const;
+const ICONS = { identity: User, backend: Plug, harness: Braces, skills: ListChecks, memory: Brain, tools: Wrench, preview: FlaskConical };
+const SECTIONS = [...EDIT_SECTIONS, "preview" as const].map((id) => ({ id, icon: ICONS[id] }));
 
-export function AgentBuilder({ onSave, onSaved, onCancel, onDirtyChange }: AgentFormActions) {
-  const form = useAgentForm({ onSave, onSaved, onDirtyChange });
-  const { draft, saving, section, setSection, rawError, saveError, save } = form;
+export function AgentBuilder({ onExit, ...actions }: AgentFormProps) {
+  const [section, setSection] = useState("identity");
+  const form = useAgentForm({ ...actions, onExit, onInvalid: setSection });
+  const { draft, rawError } = form;
 
   return (
     <div className="builder">
-      <header className="page-head">
-        <div><h1>{S.builder.title}</h1><p className="description">{S.builder.description}</p></div>
-        <div className="button-row">
-          <Button type="button" variant="outline" disabled={saving} onClick={onCancel}>{S.builder.cancel}</Button>
-          <Button type="button" disabled={saving} onClick={save}>{S.builder.save}</Button>
-        </div>
-      </header>
-      {saveError && <Hint error>{saveError}</Hint>}
+      <FormHeader title={S.builder.title} description={S.builder.description} saveLabel={S.builder.save} form={form} onExit={onExit} />
       <Tabs orientation="vertical" value={section} onValueChange={setSection} className="builder-layout">
         <TabsList aria-label={S.builder.navigation} className="sticky top-[calc(var(--topbar-h)+24px)] w-full self-start gap-2">
           {SECTIONS.map(({ id, icon: Icon }) => <TabsTrigger key={id} value={id} className="gap-2 p-2">

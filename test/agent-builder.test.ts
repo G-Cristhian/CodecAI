@@ -3,11 +3,12 @@ import { createElement } from "react";
 import { act, cleanup, fireEvent, render, screen, within, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
+import { NEW_AGENT_ROUTE } from "../ui/src/lib/hash-router";
 import { S } from "../src/strings";
 import { App } from "../ui/src/App";
 import { listAgents } from "../ui/src/lib/agent-store";
 import { deferred } from "./agent-fixtures.js";
-import { installFakeBridge } from "./fake-bridge.js";
+import { attachedNames, installFakeBridge, select, textbox } from "./fake-bridge.js";
 
 import { HARNESS_BLOCKS, MEMORY_CATEGORIES } from "../src/agents/agent-data.js";
 import { harnessToConfig } from "../src/agents/harness-config.js";
@@ -27,11 +28,8 @@ async function openBuilder() {
 function section(name: keyof typeof S.builder.sections) {
   return within(screen.getByRole("tablist", { name: S.builder.navigation })).getByRole("tab", { name: S.builder.sections[name] });
 }
-function textbox(name: string) { return screen.getByRole("textbox", { name }) as HTMLInputElement; }
-function select(name: string) { return screen.getByRole("combobox", { name }) as HTMLSelectElement; }
 function skillList(attached: boolean) { return within(screen.getByRole("region", { name: attached ? S.skills.attached : S.skills.available })); }
 function skillRow(name: string, attached: boolean) { return within(skillList(attached).getByText(name).closest("li")!); }
-function attachedNames() { return skillList(true).queryAllByRole("listitem").map((row) => row.querySelector("strong")?.textContent); }
 
 it("opens in the main panel and navigates all seven sections", async () => {
   const { user } = await openBuilder();
@@ -122,7 +120,7 @@ it("keeps invalid raw text, blocks form switching and saving, and preserves the 
   const valid = textbox(S.harness.rawLabel).value;
   const invalid = valid.replace(`## ${S.harness.blocks.always}`, "## Renamed heading");
   fireEvent.change(textbox(S.harness.rawLabel), { target: { value: invalid } });
-  expect(screen.getByRole("alert").textContent).toBe(S.harness.rawError);
+  expect(within(screen.getByRole("tabpanel", { name: S.builder.sections.harness })).getByRole("alert").textContent).toBe(S.harness.rawError);
   await user.click(screen.getByRole("checkbox", { name: S.harness.raw }));
   expect(textbox(S.harness.rawLabel).value).toBe(invalid);
   await user.click(section("preview"));
@@ -130,6 +128,7 @@ it("keeps invalid raw text, blocks form switching and saving, and preserves the 
   expect((screen.getByRole("button", { name: S.preview.send }) as HTMLButtonElement).disabled).toBe(true);
   await user.click(screen.getByRole("button", { name: S.builder.save }));
   expect(textbox(S.harness.rawLabel).value).toBe(invalid);
+  expect(section("harness").getAttribute("aria-selected")).toBe("true");
   expect(await listAgents()).toEqual([]);
   await user.click(screen.getByRole("button", { name: S.harness.templates.blank }));
   await user.click(screen.getByRole("button", { name: S.harness.keep }));
@@ -368,7 +367,7 @@ it.each([S.nav.agentLibrary, S.nav.projects])("confirms before a changed draft l
   expect(within(dialog).getByRole("button", { name: S.common.close })).toBeTruthy();
   await user.click(within(dialog).getByRole("button", { name: S.builder.stay }));
   expect(textbox(S.identity.name).value).toBe("Unsaved");
-  await waitFor(() => expect(location.hash).toBe("#/agents/new"));
+  await waitFor(() => expect(location.hash).toBe(NEW_AGENT_ROUTE));
   await user.click(link);
   await screen.findByRole("dialog", { name: S.builder.leaveTitle });
   await user.click(screen.getByRole("button", { name: S.builder.discard }));
@@ -383,7 +382,7 @@ it("guards browser Back, restores a declined draft, and follows Back after confi
   history.back();
   await screen.findByRole("dialog", { name: S.builder.leaveTitle });
   await user.keyboard("{Escape}");
-  await waitFor(() => expect(location.hash).toBe("#/agents/new"));
+  await waitFor(() => expect(location.hash).toBe(NEW_AGENT_ROUTE));
   expect(textbox(S.identity.name).value).toBe("Unsaved");
   history.back();
   await screen.findByRole("dialog", { name: S.builder.leaveTitle });
@@ -403,7 +402,7 @@ it("guards direct hash changes containing invalid raw edits", async () => {
   await screen.findByRole("dialog", { name: S.builder.leaveTitle });
   await user.click(screen.getByRole("button", { name: S.common.close }));
   expect(textbox(S.harness.rawLabel).value).toBe("Unfinished instructions");
-  await waitFor(() => expect(location.hash).toBe("#/agents/new"));
+  await waitFor(() => expect(location.hash).toBe(NEW_AGENT_ROUTE));
   await user.click(screen.getByRole("button", { name: S.builder.cancel }));
   expect(screen.queryByRole("dialog")).toBeNull();
   expect(location.hash).toBe("#/");
@@ -519,7 +518,7 @@ it("does not close a newer draft when a pending save from an earlier builder fin
   await act(async () => { finish(); });
   await screen.findByRole("heading", { name: "Ada" });
   expect(textbox(S.identity.name).value).toBe("New draft");
-  expect(location.hash).toBe("#/agents/new");
+  expect(location.hash).toBe(NEW_AGENT_ROUTE);
 });
 
 it("uses the saved result without another library load", async () => {

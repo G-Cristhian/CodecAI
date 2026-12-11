@@ -1,4 +1,4 @@
-import { useEffect, useState, type ReactNode } from "react";
+import { useCallback, useEffect, useState, type ReactNode } from "react";
 import { BookOpen, Folder, Files, MessageSquare, Plus, Settings } from "lucide-react";
 import { ToggleGroup } from "radix-ui";
 import { S } from "../../src/strings";
@@ -12,16 +12,16 @@ import { deleteAgent, listAgents, saveAgent } from "./lib/agent-store";
 import type { AgentInput, SavedAgent } from "../../src/agents/agent.js";
 import { modelLabel } from "../../src/agents/agent-data.js";
 import { useTheme } from "./lib/theme";
-import { agentPath, parseAgentRoute, useHashRouter } from "./lib/hash-router";
+import { NEW_AGENT_ROUTE, agentPath, parseAgentRoute, useHashRouter } from "./lib/hash-router";
 import { Dialog, DialogClose, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from "./components/ui/dialog";
 import { EmptyState, Hint } from "./shared";
 
 const sections = [
   { route: "#/agents", label: S.nav.agentLibrary, icon: BookOpen },
   { route: "#/projects", label: S.nav.projects, icon: Folder },
-  { route: "#/sessions", label: S.nav.sessions, icon: MessageSquare },
-  { route: "#/files", label: S.nav.files, icon: Files },
-  { route: "#/settings", label: S.nav.settings, icon: Settings },
+  { route: "#/sessions", placeholder: true, label: S.nav.sessions, icon: MessageSquare },
+  { route: "#/files", placeholder: true, label: S.nav.files, icon: Files },
+  { route: "#/settings", placeholder: true, label: S.nav.settings, icon: Settings },
 ];
 
 export function App() {
@@ -36,10 +36,10 @@ export function App() {
   useEffect(() => {
     let cancelled = false;
     void listAgents().then((saved) => {
-      if (!cancelled) { setAgents(saved); setLoading(false); }
+      if (!cancelled) setAgents(saved);
     }).catch(() => {
-      if (!cancelled) { setLoadError(true); setLoading(false); }
-    });
+      if (!cancelled) setLoadError(true);
+    }).finally(() => { if (!cancelled) setLoading(false); });
     return () => { cancelled = true; };
   }, []);
 
@@ -58,27 +58,27 @@ export function App() {
 
   const agentRoute = parseAgentRoute(router.route);
   const activeAgent = agents.find((agent) => agent.id === agentRoute?.id);
-  const placeholder = sections.find((section) => section.route === router.route && !["#/agents", "#/projects"].includes(section.route));
+  const placeholder = sections.find((section) => section.route === router.route && section.placeholder);
 
   async function persistAgent(agent: AgentInput, apiKey?: string) {
     const saved = await saveAgent(agent, apiKey);
     setAgents((current) => current.some((agent) => agent.id === saved.id)
       ? current.map((agent) => agent.id === saved.id ? saved : agent) : [...current, saved]);
   }
-  const onDirtyChange = (dirty: boolean) => { router.dirty.current = dirty; };
+  const onDirtyChange = useCallback((dirty: boolean) => { router.dirty.current = dirty; }, [router.dirty]);
 
   let content: ReactNode;
-  if (router.route === "#/agents/new") {
+  if (router.route === NEW_AGENT_ROUTE) {
     content = <AgentBuilder onDirtyChange={onDirtyChange} onSave={persistAgent}
-      onCancel={() => router.leave("#/")} onSaved={() => router.leave("#/")} />;
+      onExit={() => router.leave("#/")} />;
   } else if (agentRoute && !activeAgent) {
     content = <Card className="panel"><EmptyState><p>{loading ? S.profile.loading : S.profile.notFound}</p>
       {!loading && <Button asChild variant="outline"><a href="#/">{S.profile.home}</a></Button>}
     </EmptyState></Card>;
   } else if (activeAgent && agentRoute?.editing) {
-    content = <AgentEdit key={`edit-${activeAgent.id}`} agent={activeAgent} onDirtyChange={onDirtyChange}
-      onCancel={() => router.leave(agentPath(activeAgent.id))} onSaved={() => router.leave(agentPath(activeAgent.id))}
-      onSave={(draft, apiKey) => persistAgent({ ...activeAgent, ...draft }, apiKey)} />;
+    content = <AgentEdit key={activeAgent.id} agent={activeAgent} onDirtyChange={onDirtyChange}
+      onExit={() => router.leave(agentPath(activeAgent.id))}
+      onSave={(draft, apiKey) => persistAgent({ ...draft, id: activeAgent.id, createdAt: activeAgent.createdAt, hasApiKey: activeAgent.hasApiKey }, apiKey)} />;
   } else if (activeAgent) {
     content = <AgentProfile key={activeAgent.id} agent={activeAgent}
       onDelete={() => { setDeleteError(false); setPendingDelete(activeAgent); }} />;
@@ -95,7 +95,7 @@ export function App() {
             <BookOpen aria-hidden="true" className="empty-icon" />
             <p>{S.home.noAgents}</p>
           </EmptyState>}
-          <Button asChild className="self-start"><a href="#/agents/new"><Plus aria-hidden="true" />{S.home.newAgent}</a></Button>
+          <Button asChild className="self-start"><a href={NEW_AGENT_ROUTE}><Plus aria-hidden="true" />{S.home.newAgent}</a></Button>
         </Card>
       </section>}
       {router.route !== "#/agents" && <section aria-labelledby="projects-title">
@@ -131,10 +131,10 @@ export function App() {
           <h2 id="sidebar-library-title">{S.nav.agentLibrary}</h2>
           <ul className="library-list">
             {agents.map((agent) => <li key={agent.id}>
-              <a href={agentPath(agent.id)} aria-label={agent.identity.name} aria-current={activeAgent?.id === agent.id ? "page" : undefined} className="library-link">
+              <a href={agentPath(agent.id)} aria-current={activeAgent?.id === agent.id ? "page" : undefined} className="library-link">
                 <Card className="library-card">
                   <div className="library-name"><span className="agent-dot" data-color={agent.identity.color} aria-hidden="true" /><h3>{agent.identity.name}</h3></div>
-                  <p className="hint line-clamp-2">{agent.identity.role || S.library.noRole}</p>
+                  <Hint className="line-clamp-2">{agent.identity.role || S.library.noRole}</Hint>
                   <Badge>{modelLabel(agent.backend)}</Badge>
                 </Card>
               </a>

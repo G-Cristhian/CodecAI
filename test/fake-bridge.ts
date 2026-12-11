@@ -1,9 +1,14 @@
+import { createElement } from "react";
+import { render, screen, within } from "@testing-library/react";
+import userEvent from "@testing-library/user-event";
+import { S } from "../src/strings.js";
+import { App } from "../ui/src/App";
 import fs from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, vi } from "vitest";
 import { AgentFileStore } from "../src/agent-files.js";
-import type { Agent, AgentInput, SavedAgent } from "../src/agents/agent.js";
+import { agentDraft, type Agent, type AgentInput, type SavedAgent } from "../src/agents/agent.js";
 import type { AgentBridge } from "../src/agents/bridge.js";
 import { fakeKeychain, ipcFixture } from "./agent-fixtures.js";
 
@@ -18,7 +23,7 @@ export async function installFakeBridge(initial: Agent[] = []) {
   const keychain = fakeKeychain();
   const store = new AgentFileStore(root, keychain, join(root, "home"));
   await store.initialize();
-  for (const { id, createdAt, hasApiKey, ...input } of initial) await store.save(input, hasApiKey ? "saved-test-key" : undefined);
+  for (const agent of initial) await store.save(agentDraft(agent), agent.hasApiKey ? "saved-test-key" : undefined);
   const { invoke } = ipcFixture(store);
   const bridge = {
     list: vi.fn(() => invoke<SavedAgent[]>("agents:list")),
@@ -27,4 +32,19 @@ export async function installFakeBridge(initial: Agent[] = []) {
   } satisfies AgentBridge;
   window.codecai = { agents: bridge };
   return { ...bridge, root, store, keychain };
+}
+
+export function textbox(name: string) { return screen.getByRole("textbox", { name }) as HTMLInputElement; }
+export function select(name: string) { return screen.getByRole("combobox", { name }) as HTMLSelectElement; }
+export function attachedNames() {
+  return within(screen.getByRole("region", { name: S.skills.attached })).queryAllByRole("listitem")
+    .map((row) => row.querySelector("strong")?.textContent);
+}
+export async function openProfile(name: string) {
+  const user = userEvent.setup();
+  render(createElement(App));
+  const heading = await screen.findByRole("heading", { name, level: 3 });
+  await user.click(heading.closest("a")!);
+  await within(screen.getByRole("main")).findByRole("heading", { name, level: 1 });
+  return user;
 }

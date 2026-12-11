@@ -12,8 +12,8 @@ import type { AgentForm } from "./use-agent-form";
 export const EDIT_SECTIONS = ["identity", "backend", "harness", "skills", "memory", "tools"] as const;
 export type EditSection = typeof EDIT_SECTIONS[number];
 
-export function AgentFormSection({ id, form, hasApiKey = false }: { id: EditSection; form: AgentForm; hasApiKey?: boolean }) {
-  const { draft, setDraft, apiKey, setApiKey, raw, rawMode, setRawMode, rawError,
+export function AgentFormSection({ id, form }: { id: EditSection; form: AgentForm }) {
+  const { draft, setDraft, hasApiKey, apiKey, setApiKey, raw, rawMode, setRawMode, rawError,
     nameError, directoryError, attachInput, patch, changeHarness, changeRaw } = form;
   switch (id) {
     case "identity": return <>
@@ -52,13 +52,9 @@ export function AgentFormSection({ id, form, hasApiKey = false }: { id: EditSect
         <Input type="password" autoComplete="off" value={apiKey} onChange={(event) => setApiKey(event.target.value)} />
       </Field>
     </>;
-    case "harness": return <>
-      <HarnessEditor harness={draft.harness} onHarnessChange={changeHarness}
-        raw={raw} rawMode={rawMode} onRawModeChange={setRawMode} error={rawError} onRawChange={changeRaw} />
-    </>;
-    case "skills": return <>
-      <SkillsEditor skills={draft.skills} onChange={(skills) => setDraft((current) => ({ ...current, skills }))} />
-    </>;
+    case "harness": return <HarnessEditor harness={draft.harness} onHarnessChange={changeHarness}
+        raw={raw} rawMode={rawMode} onRawModeChange={setRawMode} error={rawError} onRawChange={changeRaw} />;
+    case "skills": return <SkillsEditor skills={draft.skills} onChange={(skills) => setDraft((current) => ({ ...current, skills }))} />;
     case "memory": return <>
       <Hint>{S.memory.hint}</Hint>
       <div className="toggle-list">
@@ -70,8 +66,6 @@ export function AgentFormSection({ id, form, hasApiKey = false }: { id: EditSect
           onChange={(event) => patch("memory", { seed: event.target.value })} />
       </Field>
     </>;
-    case "tools": return <>
-      <ToolsEditor tools={draft.tools} onChange={(tools) => patch("tools", tools)} directoryError={directoryError} directoryRef={(input) => attachInput("directory", input)} />
-    </>;
+    case "tools": return <ToolsEditor tools={draft.tools} onChange={(tools) => patch("tools", tools)} directoryError={directoryError} directoryRef={(input) => attachInput("directory", input)} />;
   }
 }

@@ -1,23 +1,28 @@
 import { useEffect, useMemo, useRef, useState } from "react";
 import { S } from "../../../src/strings";
-import { agentDraft, createAgentDraft, type AgentDraft, type Harness } from "../../../src/agents/agent.js";
+import { agentDraft, createAgentDraft, type Agent, type AgentDraft, type Harness } from "../../../src/agents/agent.js";
 import { configToHarness, harnessToConfig } from "../../../src/agents/harness-config.js";
+import type { EditSection } from "./agent-form-section";
 import { AgentStorageError } from "../../../src/agents/bridge.js";
 
-export interface AgentFormActions {
+export interface AgentFormProps {
   onSave: (agent: AgentDraft, apiKey?: string) => Promise<void>;
-  onSaved: () => void;
-  onCancel: () => void;
+  onExit: () => void;
   onDirtyChange: (dirty: boolean) => void;
 }
 
-export function useAgentForm({ initial, onSave, onSaved, onDirtyChange }: Omit<AgentFormActions, "onCancel"> & { initial?: AgentDraft }) {
+interface UseAgentFormProps extends AgentFormProps {
+  initial?: Agent;
+  onInvalid: (section: EditSection) => void;
+}
+
+export function useAgentForm({ initial, onSave, onExit, onDirtyChange, onInvalid }: UseAgentFormProps) {
   const [initialDraft] = useState(() => initial ? agentDraft(initial) : createAgentDraft());
   const [draft, setDraft] = useState(initialDraft);
   const [apiKey, setApiKey] = useState("");
   const [saving, setSaving] = useState(false);
   const initialRaw = useMemo(() => harnessToConfig(initialDraft.harness), [initialDraft]);
-  const [section, setSection] = useState("identity");
+  const initialJson = useMemo(() => JSON.stringify(initialDraft), [initialDraft]);
   const [rawOverride, setRawOverride] = useState<string | null>(null);
   const [rawMode, setRawMode] = useState(false);
   const raw = useMemo(() => rawMode ? rawOverride ?? harnessToConfig(draft.harness) : "", [rawMode, rawOverride, draft.harness]);
@@ -44,9 +49,11 @@ export function useAgentForm({ initial, onSave, onSaved, onDirtyChange }: Omit<A
   }
 
   useEffect(() => {
-    onDirtyChange(JSON.stringify(draft) !== JSON.stringify(initialDraft)
+    onDirtyChange((draft !== initialDraft && JSON.stringify(draft) !== initialJson)
       || apiKey.length > 0 || (rawOverride !== null && rawOverride !== initialRaw));
-  }, [draft, initialDraft, initialRaw, rawOverride, apiKey, onDirtyChange]);
+  }, [draft, initialDraft, initialJson, initialRaw, rawOverride, apiKey, onDirtyChange]);
+
+  useEffect(() => () => onDirtyChange(false), [onDirtyChange]);
 
   function patch<K extends Exclude<keyof AgentDraft, "skills">>(section: K, partial: Partial<AgentDraft[K]>) {
     setDraft((current) => ({ ...current, [section]: { ...current[section], ...partial } }));
@@ -67,17 +74,17 @@ export function useAgentForm({ initial, onSave, onSaved, onDirtyChange }: Omit<A
     setSaveAttempted(true);
     setSaveError(null);
     if (!draft.identity.name.trim()) {
-      setSection("identity");
+      onInvalid("identity");
       focusField("name");
       return;
     }
     if (rawError) {
-      setSection("harness");
+      onInvalid("harness");
       setRawMode(true);
       return;
     }
     if (draft.tools.files.enabled && !draft.tools.files.directory.trim()) {
-      setSection("tools");
+      onInvalid("tools");
       focusField("directory");
       return;
     }
@@ -85,7 +92,7 @@ export function useAgentForm({ initial, onSave, onSaved, onDirtyChange }: Omit<A
     try {
       await onSave({ ...draft, identity: { ...draft.identity, name: draft.identity.name.trim(), role: draft.identity.role.trim() } }, apiKey || undefined);
       setApiKey("");
-      onSaved();
+      onExit();
     } catch (error) {
       if (error instanceof AgentStorageError && error.code === "storage") setSaveError(S.builder.saveError);
       else if (error instanceof AgentStorageError && error.code === "keychain") setSaveError(S.builder.keychainError);
@@ -99,7 +106,7 @@ export function useAgentForm({ initial, onSave, onSaved, onDirtyChange }: Omit<A
   }
 
   return {
-    draft, setDraft, apiKey, setApiKey, saving, section, setSection,
+    draft, setDraft, apiKey, setApiKey, saving, hasApiKey: initial?.hasApiKey ?? false,
     raw, rawMode, setRawMode, rawError, nameError, directoryError,
     saveError, attachInput, patch, changeHarness, changeRaw, save,
   };
