@@ -1,7 +1,5 @@
 # CodecAI
 
-Codec's sibling app; details to come.
-
 An agent factory for developers and students.
 New Agent opens the Agent Builder, where you can configure and save an agent.
 The New Project button is a placeholder.
