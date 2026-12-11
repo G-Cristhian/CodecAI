@@ -1,7 +1,8 @@
 import { join } from "node:path";
 import { SafeDirectory, json } from "./safe-directory.js";
 import { nameSlug } from "./text-validation.js";
-import { compareProjects, type Project, type SavedProject } from "./projects/project.js";
+import type { Project, SavedProject } from "./projects/project.js";
+import { compareByCreatedAtThenName } from "./saved-items.js";
 import { normalizeProject, normalizeSavedProject } from "./projects/project-validation.js";
 import { projectContext } from "./projects/context.js";
 
@@ -14,13 +15,11 @@ export class ProjectFileStore extends SafeDirectory {
   }
 
   async initialize(): Promise<void> {
-    await this.ensureDirectory(this.root);
-    await this.ensureDirectory(this.directory);
-    await this.sweepTemp(this.directory);
+    await this.initializeDirectory(this.directory);
   }
 
   list(): Promise<SavedProject[]> {
-    return this.queued(async () => (await this.listJsonFolders(this.directory, "project.json", normalizeSavedProject)).sort(compareProjects));
+    return this.queued(async () => (await this.listJsonFolders(this.directory, "project.json", normalizeSavedProject)).sort(compareByCreatedAtThenName));
   }
 
   async create(input: unknown): Promise<SavedProject> {

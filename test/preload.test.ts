@@ -20,7 +20,7 @@ it("runs a sandbox-compatible preload through the IPC handlers and a real file s
     await store.initialize();
     const projects = new ProjectFileStore(root);
     await projects.initialize();
-    const teams = new TeamFileStore(root);
+    const teams = new TeamFileStore(root, (id) => store.has(id));
     await teams.initialize();
     const { invoke } = ipcFixture(store, projects, teams);
     let bridge!: LoomBridge;

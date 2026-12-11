@@ -3,7 +3,8 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import { ProjectFileStore } from "../src/project-files.js";
-import { PROJECT_FIELDS, PROJECT_TYPE_IDS } from "../src/projects/project.js";
+import { PROJECT_FIELDS } from "../src/projects/project.js";
+import { ITEM_TYPE_IDS } from "../src/item-types.js";
 import { deferred } from "./agent-fixtures.js";
 
 let root: string;
@@ -42,7 +43,7 @@ const examples = {
   },
 };
 
-it.each(PROJECT_TYPE_IDS)("creates all four %s outputs with ordered fields, trimming and plain Markdown", async (type) => {
+it.each(ITEM_TYPE_IDS)("creates all four %s outputs with ordered fields, trimming and plain Markdown", async (type) => {
   const example = examples[type];
   const saved = await store.create({ type, name: "  Sample project  ", ...example.fields, additionalContext: "  More context\nSecond line  " });
   const folder = join(root, "projects", saved.id);
@@ -58,7 +59,7 @@ it.each(PROJECT_TYPE_IDS)("creates all four %s outputs with ordered fields, trim
 });
 
 it("fills missing optional fields, accepts blank dates and writing types, and skips empty context sections", async () => {
-  for (const type of PROJECT_TYPE_IDS) {
+  for (const type of ITEM_TYPE_IDS) {
     const saved = await store.create({ type, name: type });
     expect(Object.entries(saved).filter(([key]) => !["id", "type", "name", "createdAt"].includes(key)).every(([, value]) => value === "")).toBe(true);
     expect(await fs.readFile(join(root, "projects", saved.id, "context.md"), "utf8")).not.toContain("## ");

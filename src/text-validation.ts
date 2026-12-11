@@ -2,9 +2,24 @@ import { StorageError } from "./storage-result.js";
 
 export const hasControlCharacters = (value: string): boolean => /[\u0000-\u001f\u007f-\u009f]/u.test(value);
 
-export function validSlugId(value: string): boolean {
-  return !/[^a-z0-9-]|--|^-|-$/.test(value) && value.length > 0
+export function validSlugId(value: unknown): value is string {
+  return typeof value === "string" && !/[^a-z0-9-]|--|^-|-$/.test(value) && value.length > 0
     && value.replace(/-(?:[2-9]|[1-9][0-9]+)$/, "").length <= 64;
+}
+
+export function object(input: unknown): Record<string, unknown> {
+  if (!input || typeof input !== "object" || Array.isArray(input)) throw new StorageError("invalid");
+  return input as Record<string, unknown>;
+}
+
+export function fieldText(raw: unknown, field: { kind: string; maxLength: number; required?: boolean }): string {
+  if (typeof raw !== "string" || (field.kind === "multiline"
+    ? /[\u0000-\u0008\u000b-\u001f\u007f-\u009f]/u.test(raw) : hasControlCharacters(raw))) {
+    throw new StorageError("invalid");
+  }
+  const text = raw.trim();
+  if (text.length > field.maxLength || (field.required && !text)) throw new StorageError("invalid");
+  return text;
 }
 
 export function normalizeCreatedAt(value: unknown): string {

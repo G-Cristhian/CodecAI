@@ -1,40 +1,26 @@
-import { validAgentId } from "../agents/agent-validation.js";
-import { isProjectType } from "../projects/project.js";
+import { isItemType } from "../item-types.js";
+import { PROJECT_FIELDS } from "../projects/project.js";
 import { StorageError } from "../storage-result.js";
-import { hasControlCharacters, normalizeCreatedAt } from "../text-validation.js";
+import { fieldText, normalizeCreatedAt, object, validSlugId } from "../text-validation.js";
 import { MAX_TEAM_MEMBERS, type Team } from "./team.js";
-
-function object(input: unknown): Record<string, unknown> {
-  if (!input || typeof input !== "object" || Array.isArray(input)) throw new StorageError("invalid");
-  return input as Record<string, unknown>;
-}
-
-function text(raw: unknown, maxLength: number, multiline = false): string {
-  if (typeof raw !== "string" || hasControlCharacters(multiline ? raw.replace(/[\n\t]/g, "") : raw)) {
-    throw new StorageError("invalid");
-  }
-  const value = raw.trim();
-  if (value.length > maxLength || (!multiline && !value)) throw new StorageError("invalid");
-  return value;
-}
 
 export function normalizeTeam(input: unknown): Omit<Team, "createdAt"> {
   const value = object(input);
   if (Object.keys(value).some((key) => !["name", "type", "description", "members"].includes(key))
-    || !isProjectType(value.type) || !Array.isArray(value.members) || value.members.length > MAX_TEAM_MEMBERS) {
+    || !isItemType(value.type) || !Array.isArray(value.members) || value.members.length > MAX_TEAM_MEMBERS) {
     throw new StorageError("invalid");
   }
   const seen = new Set<string>();
   const members = Array.from(value.members, (raw) => {
     const member = object(raw);
     if (Object.keys(member).some((key) => !["agentSlug", "roleLabel"].includes(key))
-      || !validAgentId(member.agentSlug) || seen.has(member.agentSlug)) throw new StorageError("invalid");
+      || !validSlugId(member.agentSlug) || seen.has(member.agentSlug)) throw new StorageError("invalid");
     seen.add(member.agentSlug);
-    return { agentSlug: member.agentSlug, roleLabel: text(member.roleLabel, 100) };
+    return { agentSlug: member.agentSlug, roleLabel: fieldText(member.roleLabel, { kind: "text", maxLength: 100, required: true }) };
   });
   return {
-    name: text(value.name, 200), type: value.type,
-    description: text(value.description === undefined ? "" : value.description, 20_000, true), members,
+    name: fieldText(value.name, PROJECT_FIELDS.name), type: value.type,
+    description: fieldText(value.description === undefined ? "" : value.description, PROJECT_FIELDS.description), members,
   };
 }
 

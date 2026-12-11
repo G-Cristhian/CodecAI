@@ -6,8 +6,9 @@ import { afterEach, expect, it, vi } from "vitest";
 import { App } from "../ui/src/App";
 import { NEW_AGENT_ROUTE, NEW_TEAM_ROUTE } from "../ui/src/lib/hash-router";
 import { S } from "../src/strings.js";
-import { PROJECT_TYPE_IDS } from "../src/projects/project.js";
+import { ITEM_TYPE_IDS } from "../src/item-types.js";
 import type { SavedTeam } from "../src/teams/team.js";
+import type { SavedAgent } from "../src/agents/agent.js";
 import type { StorageResult } from "../src/storage-result.js";
 import { deferred, draft, savedAgent } from "./agent-fixtures.js";
 import { installFakeBridge, select, textbox } from "./fake-bridge.js";
@@ -30,7 +31,7 @@ async function openCreator(agents = library) {
   return { user, bridge };
 }
 async function nameAndType(user: ReturnType<typeof userEvent.setup>, name = "Builders") {
-  await user.type(textbox(S.teams.name), name);
+  await user.type(textbox(S.projects.fields.name), name);
   await user.selectOptions(select(S.teams.type), "code");
 }
 async function add(user: ReturnType<typeof userEvent.setup>, agent = "ada") {
@@ -46,13 +47,13 @@ it.each(["#/", "#/teams"])("opens New Team from %s with all fields and shared ty
   const { bridge } = await openCreator();
   expect(location.hash).toBe(NEW_TEAM_ROUTE);
   expect(screen.getByRole("heading", { name: S.home.newTeam })).toBeTruthy();
-  expect(textbox(S.teams.name).required).toBe(true);
-  expect(textbox(S.teams.notes)).toBeTruthy();
+  expect(textbox(S.projects.fields.name).required).toBe(true);
+  expect(textbox(S.projects.fields.description)).toBeTruthy();
   const type = select(S.teams.type);
   expect(type.required).toBe(true);
   expect(type.value).toBe("");
-  expect([...type.options].map((option) => option.value)).toEqual(["", ...PROJECT_TYPE_IDS]);
-  expect([...type.options].slice(1).map((option) => option.textContent)).toEqual(PROJECT_TYPE_IDS.map((id) => S.projects.types[id]));
+  expect([...type.options].map((option) => option.value)).toEqual(["", ...ITEM_TYPE_IDS]);
+  expect([...type.options].slice(1).map((option) => option.textContent)).toEqual(ITEM_TYPE_IDS.map((id) => S.types[id]));
   expect([...select(S.teams.agent).options].map((option) => option.textContent)).toEqual([S.teams.agentPlaceholder, "Ada", "Grace"]);
   expect(bridge.teams.create).not.toHaveBeenCalled();
 });
@@ -80,13 +81,45 @@ it("opens directly from the hash and links to New Agent when the library is empt
   const user = userEvent.setup();
   render(createElement(App));
   expect(screen.getByRole("heading", { name: S.home.newTeam })).toBeTruthy();
-  expect(screen.getByText(S.teams.noAgents, { exact: false })).toBeTruthy();
+  expect(await screen.findByText(S.teams.noAgents, { exact: false })).toBeTruthy();
   expect(screen.queryByRole("combobox", { name: S.teams.agent })).toBeNull();
   expect(screen.queryByRole("button", { name: S.teams.add })).toBeNull();
   await user.click(screen.getByRole("link", { name: S.home.newAgent }));
   expect(location.hash).toBe(NEW_AGENT_ROUTE);
   expect(screen.queryByRole("dialog")).toBeNull();
   expect(bridge.teams.create).not.toHaveBeenCalled();
+});
+
+it("shows a loading hint until the member library has loaded successfully", async () => {
+  const bridge = await installFakeBridge(library);
+  const load = deferred<StorageResult<SavedAgent[]>>();
+  bridge.list.mockReturnValueOnce(load.promise);
+  history.replaceState(null, "", NEW_TEAM_ROUTE);
+  render(createElement(App));
+  expect(screen.getByText(S.library.loading)).toBeTruthy();
+  expect(screen.queryByText(S.teams.noAgents, { exact: false })).toBeNull();
+  expect(screen.queryByRole("combobox", { name: S.teams.agent })).toBeNull();
+  await act(async () => { load.resolve({ ok: true, value: await bridge.store.list() }); });
+  expect([...select(S.teams.agent).options].map((option) => option.value)).toEqual(["", "ada", "grace"]);
+  expect(screen.queryByText(S.library.loading)).toBeNull();
+  expect(screen.queryByText(S.teams.noAgents, { exact: false })).toBeNull();
+});
+
+it("shows a member library load error instead of the create-agent hint after a failure", async () => {
+  const bridge = await installFakeBridge();
+  const load = deferred<StorageResult<SavedAgent[]>>();
+  bridge.list.mockReturnValueOnce(load.promise);
+  history.replaceState(null, "", NEW_TEAM_ROUTE);
+  render(createElement(App));
+  expect(screen.getByText(S.library.loading)).toBeTruthy();
+  await act(async () => { load.resolve({ ok: false, code: "storage" }); });
+  const members = within(screen.getByRole("group", { name: S.teams.members }));
+  expect(members.getByRole("alert").textContent).toBe(S.library.loadError);
+  expect(screen.getAllByText(S.library.loadError)).toHaveLength(1);
+  expect(screen.queryByText(S.library.loading)).toBeNull();
+  expect(screen.queryByText(S.teams.noAgents, { exact: false })).toBeNull();
+  expect(members.queryByRole("link", { name: S.home.newAgent })).toBeNull();
+  expect(screen.queryByRole("combobox", { name: S.teams.agent })).toBeNull();
 });
 
 it("removes added agents from the picker, blocks duplicates, and restores removed agents", async () => {
@@ -114,9 +147,9 @@ it("removes added agents from the picker, blocks duplicates, and restores remove
 it("focuses an empty name and keeps the form open without saving", async () => {
   const { user, bridge } = await openCreator();
   await user.selectOptions(select(S.teams.type), "code");
-  await user.type(textbox(S.teams.name), "   ");
+  await user.type(textbox(S.projects.fields.name), "   ");
   await user.click(screen.getByRole("button", { name: S.teams.save }));
-  const name = textbox(S.teams.name);
+  const name = textbox(S.projects.fields.name);
   expect(screen.getByRole("alert").textContent).toBe(S.teams.nameError);
   expect(document.activeElement).toBe(name);
   expect(name.getAttribute("aria-invalid")).toBe("true");
@@ -127,7 +160,7 @@ it("focuses an empty name and keeps the form open without saving", async () => {
 
 it("requires a type before saving and focuses its select", async () => {
   const { user, bridge } = await openCreator();
-  await user.type(textbox(S.teams.name), "Builders");
+  await user.type(textbox(S.projects.fields.name), "Builders");
   await user.click(screen.getByRole("button", { name: S.teams.save }));
   expect(screen.getByRole("alert").textContent).toBe(S.teams.typeError);
   expect(document.activeElement).toBe(select(S.teams.type));
@@ -136,14 +169,18 @@ it("requires a type before saving and focuses its select", async () => {
   expect(bridge.teams.create).not.toHaveBeenCalled();
 });
 
-it("shows empty role errors on the affected row and preserves other member roles", async () => {
+it("focuses the first empty role, shows row errors and preserves other member roles", async () => {
   const { user, bridge } = await openCreator();
   await nameAndType(user);
   await add(user);
-  await user.type(row("Ada").getByRole("textbox", { name: S.teams.roleLabel }), "Lead Dev");
   await add(user, "grace");
   await user.type(row("Grace").getByRole("textbox", { name: S.teams.roleLabel }), "   ");
   await user.click(screen.getByRole("button", { name: S.teams.save }));
+  expect(document.activeElement).toBe(row("Ada").getByRole("textbox", { name: S.teams.roleLabel }));
+  expect(row("Ada").getByRole("alert").textContent).toBe(S.teams.roleError);
+  await user.type(row("Ada").getByRole("textbox", { name: S.teams.roleLabel }), "Lead Dev");
+  await user.click(screen.getByRole("button", { name: S.teams.save }));
+  expect(document.activeElement).toBe(row("Grace").getByRole("textbox", { name: S.teams.roleLabel }));
   expect(row("Grace").getByRole("alert").textContent).toBe(S.teams.roleError);
   expect(row("Grace").getByRole("textbox", { name: S.teams.roleLabel }).getAttribute("aria-invalid")).toBe("true");
   expect(row("Ada").queryByRole("alert")).toBeNull();
@@ -156,7 +193,7 @@ it("shows empty role errors on the affected row and preserves other member roles
 it("saves each member role, returns home and shows one sidebar item with a type badge", async () => {
   const { user, bridge } = await openCreator();
   await nameAndType(user, "  Builders  ");
-  await user.type(textbox(S.teams.notes), "  Build together{Enter}Review changes  ");
+  await user.type(textbox(S.projects.fields.description), "  Build together{Enter}Review changes  ");
   await add(user);
   await user.type(row("Ada").getByRole("textbox", { name: S.teams.roleLabel }), "  Lead Dev  ");
   await add(user, "grace");
@@ -170,7 +207,7 @@ it("saves each member role, returns home and shows one sidebar item with a type 
   const sidebar = within(screen.getByRole("complementary")).getByRole("region", { name: S.nav.teams });
   const heading = within(sidebar).getByRole("heading", { name: "Builders" });
   expect(heading.closest("a")).toBeNull();
-  expect(within(sidebar).getByText(S.projects.types.code)).toBeTruthy();
+  expect(within(sidebar).getByText(S.types.code)).toBeTruthy();
   expect(screen.getAllByRole("heading", { name: "Builders" })).toHaveLength(1);
   const home = within(screen.getByRole("main")).getByRole("region", { name: S.nav.teams });
   expect(within(home).getByText(S.teams.saved)).toBeTruthy();
@@ -199,14 +236,13 @@ it("cancels a filled team without saving or prompting", async () => {
   expect(await bridge.teamStore.list()).toEqual([]);
 });
 
-it.each(["untouched", "type only", "picker only", "whitespace", "cleared", "removed member"])("leaves a %s draft without a dirty prompt", async (kind) => {
+it.each(["untouched", "picker only", "whitespace", "cleared", "removed member"])("leaves a %s draft without a dirty prompt", async (kind) => {
   const { user, bridge } = await openCreator();
-  if (kind === "type only") await user.selectOptions(select(S.teams.type), "code");
   if (kind === "picker only") await user.selectOptions(select(S.teams.agent), "ada");
-  if (kind === "whitespace") await user.type(textbox(S.teams.notes), "  {Enter}  ");
+  if (kind === "whitespace") await user.type(textbox(S.projects.fields.description), "  {Enter}  ");
   if (kind === "cleared") {
-    await user.type(textbox(S.teams.name), "Clear this");
-    await user.clear(textbox(S.teams.name));
+    await user.type(textbox(S.projects.fields.name), "Clear this");
+    await user.clear(textbox(S.projects.fields.name));
   }
   if (kind === "removed member") {
     await add(user);
@@ -219,17 +255,19 @@ it.each(["untouched", "type only", "picker only", "whitespace", "cleared", "remo
   expect(bridge.teams.create).not.toHaveBeenCalled();
 });
 
-it.each(["name", "description", "member"])("prompts after changing %s, keeps input on stay, and discards without saving", async (kind) => {
+it.each(["name", "type", "description", "member"])("prompts after changing %s, keeps input on stay, and discards without saving", async (kind) => {
   const { user, bridge } = await openCreator();
-  if (kind === "name") await user.type(textbox(S.teams.name), "Draft");
-  if (kind === "description") await user.type(textbox(S.teams.notes), "Draft");
+  if (kind === "type") await user.selectOptions(select(S.teams.type), "code");
+  if (kind === "name") await user.type(textbox(S.projects.fields.name), "Draft");
+  if (kind === "description") await user.type(textbox(S.projects.fields.description), "Draft");
   if (kind === "member") await add(user);
   await user.click(screen.getByRole("link", { name: S.nav.teams }));
   await screen.findByRole("dialog", { name: S.builder.leaveTitle });
   await user.click(screen.getByRole("button", { name: S.builder.stay }));
   expect(location.hash).toBe(NEW_TEAM_ROUTE);
-  if (kind === "name") expect(textbox(S.teams.name).value).toBe("Draft");
-  if (kind === "description") expect(textbox(S.teams.notes).value).toBe("Draft");
+  if (kind === "type") expect(select(S.teams.type).value).toBe("code");
+  if (kind === "name") expect(textbox(S.projects.fields.name).value).toBe("Draft");
+  if (kind === "description") expect(textbox(S.projects.fields.description).value).toBe("Draft");
   if (kind === "member") expect(row("Ada")).toBeTruthy();
   await user.click(screen.getByRole("link", { name: S.nav.teams }));
   await screen.findByRole("dialog", { name: S.builder.leaveTitle });
@@ -252,9 +290,11 @@ it.each(["storage", "invalid", "keychain", "rejection"] as const)("retains input
   expect((await screen.findByRole("alert")).textContent).toBe(expected);
   if (kind === "keychain" || kind === "rejection") expect(log).toHaveBeenCalledExactlyOnceWith(expect.any(Error));
   else expect(log).not.toHaveBeenCalled();
-  expect(textbox(S.teams.name).value).toBe("Builders");
+  expect(textbox(S.projects.fields.name).value).toBe("Builders");
   expect(location.hash).toBe(NEW_TEAM_ROUTE);
   expect(await bridge.teamStore.list()).toEqual([]);
+  await user.selectOptions(select(S.teams.type), "research");
+  expect(screen.queryByRole("alert")).toBeNull();
   await user.click(screen.getByRole("button", { name: S.teams.save }));
   await waitFor(() => expect(location.hash).toBe("#/"));
   expect(bridge.teams.create).toHaveBeenCalledTimes(2);
@@ -262,14 +302,14 @@ it.each(["storage", "invalid", "keychain", "rejection"] as const)("retains input
 
 it("loads saved teams and shared type badges alongside projects and agents", async () => {
   const bridge = await installFakeBridge(library, [{ name: "App", type: "code" }],
-    PROJECT_TYPE_IDS.map((type) => ({ name: `${type} team`, type, members: [] })));
+    ITEM_TYPE_IDS.map((type) => ({ name: `${type} team`, type, members: [] })));
   render(createElement(App));
   const sidebar = within(screen.getByRole("complementary"));
   const teams = within(await sidebar.findByRole("region", { name: S.nav.teams }));
-  for (const type of PROJECT_TYPE_IDS) {
+  for (const type of ITEM_TYPE_IDS) {
     const heading = teams.getByRole("heading", { name: `${type} team` });
     expect(heading.closest("a")).toBeNull();
-    expect(within(heading.closest("li")!).getByText(S.projects.types[type])).toBeTruthy();
+    expect(within(heading.closest("li")!).getByText(S.types[type])).toBeTruthy();
   }
   expect(await sidebar.findByRole("heading", { name: "App" })).toBeTruthy();
   expect(await sidebar.findByRole("heading", { name: "Ada" })).toBeTruthy();
@@ -321,7 +361,7 @@ it("blocks double saves and keeps a newer draft open when an earlier save finish
     saving.resolve({ ok: true, value: await bridge.teamStore.create({ name: "Earlier draft", type: "code", members: [] }) });
   });
   expect(location.hash).toBe(NEW_TEAM_ROUTE);
-  expect(textbox(S.teams.name).value).toBe("New draft");
+  expect(textbox(S.projects.fields.name).value).toBe("New draft");
   expect(within(screen.getByRole("complementary")).getByRole("heading", { name: "Earlier draft" })).toBeTruthy();
 });
 

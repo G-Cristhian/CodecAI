@@ -33,7 +33,7 @@ export async function installFakeBridge(initial: Agent[] = [], initialProjects: 
   const projectStore = new ProjectFileStore(root);
   await projectStore.initialize();
   for (const project of initialProjects) await projectStore.create(project);
-  const teamStore = new TeamFileStore(root);
+  const teamStore = new TeamFileStore(root, (id) => store.has(id));
   await teamStore.initialize();
   for (const team of initialTeams) await teamStore.create(team);
   const { invoke } = ipcFixture(store, projectStore, teamStore);

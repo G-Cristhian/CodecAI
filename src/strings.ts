@@ -24,9 +24,10 @@ export const S = {
     newTeam: "New Team",
   },
   theme: { label: "Theme", auto: "Auto", light: "Light", dark: "Dark" },
+  types: { code: "Code", academic: "Academic", research: "Research", writing: "Writing", other: "Other" },
   teams: {
     description: "Name your team, choose a type, and add agents with their roles.",
-    name: "Name", type: "Team type", notes: "Description", save: "Save Team",
+    type: "Team type", save: "Save Team",
     typePlaceholder: "Choose a type", typeError: "Choose a type for the team.",
     nameError: "Give the team a name.", roleError: "Give this member a role label.",
     members: "Members", agent: "Agent", agentPlaceholder: "Choose an agent",
@@ -47,7 +48,6 @@ export const S = {
     saveError: "Your project could not be saved. Check that the app can write to its data folder and try again.",
     loadError: "Your projects could not be loaded. Close the app and try again.",
     optional: "Not set",
-    types: { code: "Code", academic: "Academic", research: "Research", writing: "Writing", other: "Other" },
     summaries: {
       code: "A code project.", academic: "An academic project.", research: "A research project.",
       writing: "A writing project.", other: "A general project.",
@@ -61,6 +61,7 @@ export const S = {
     writingTypes: { docs: "Docs", blog: "Blog", report: "Report", other: "Other" },
   },
   library: {
+    loading: "Loading agents.",
     saved: "Your saved agents are in the sidebar.", noRole: "No role has been set.",
     loadError: "Your agent library could not be loaded. Close the app and try again.",
     delete: "Delete agent.", keep: "Keep this agent.",

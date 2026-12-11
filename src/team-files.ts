@@ -2,33 +2,31 @@ import { join } from "node:path";
 import { SafeDirectory, json } from "./safe-directory.js";
 import { StorageError } from "./storage-result.js";
 import { nameSlug } from "./text-validation.js";
-import { compareTeams, type SavedTeam, type Team } from "./teams/team.js";
+import type { SavedTeam, Team } from "./teams/team.js";
+import { compareByCreatedAtThenName } from "./saved-items.js";
 import { normalizeTeam, normalizeSavedTeam } from "./teams/team-validation.js";
 
 export class TeamFileStore extends SafeDirectory {
   private readonly directory: string;
 
-  constructor(root: string) {
+  constructor(root: string, private readonly agentExists: (id: string) => Promise<boolean>) {
     super(root);
     this.directory = join(this.root, "teams");
   }
 
   async initialize(): Promise<void> {
-    await this.ensureDirectory(this.root);
-    await this.ensureDirectory(this.directory);
-    await this.sweepTemp(this.directory);
+    await this.initializeDirectory(this.directory);
   }
 
   list(): Promise<SavedTeam[]> {
-    return this.queued(async () => (await this.listJsonFolders(this.directory, "team.json", normalizeSavedTeam)).sort(compareTeams));
+    return this.queued(async () => (await this.listJsonFolders(this.directory, "team.json", normalizeSavedTeam)).sort(compareByCreatedAtThenName));
   }
 
   async create(input: unknown): Promise<SavedTeam> {
     const normalized = normalizeTeam(input);
     return this.queued(async () => {
-      for (const { agentSlug } of normalized.members) {
-        if (!(await this.stat(join(this.root, "agents", agentSlug)))?.isDirectory()) throw new StorageError("invalid");
-      }
+      const agents = await Promise.all(normalized.members.map(({ agentSlug }) => this.agentExists(agentSlug)));
+      if (agents.some((exists) => !exists)) throw new StorageError("invalid");
       const team: Team = { ...normalized, createdAt: new Date().toISOString() };
       const id = await this.createUniqueFolder(this.directory, nameSlug(team.name, "team"), { "team.json": json(team) });
       return { ...team, id };
