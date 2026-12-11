@@ -1,8 +1,8 @@
 /** Shared UI wording, grouped by the part of the app that uses it. */
 export const S = {
   app: {
-    name: "CodecAI",
-    openFailed: "CodecAI could not open. Close the app and try again.",
+    name: "Loom",
+    openFailed: "Loom could not open. Close the app and try again.",
   },
   common: { close: "Close", error: "Something went wrong. Try again." },
   nav: { agentLibrary: "Agent Library", projects: "Projects", sessions: "Sessions", files: "Files", settings: "Settings" },

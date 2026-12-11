@@ -11,13 +11,13 @@ async function request<T>(invoke: () => Promise<AgentResult<T>>): Promise<T> {
 }
 
 export function listAgents(): Promise<SavedAgent[]> {
-  return request(() => window.codecai.agents.list());
+  return request(() => window.loom.agents.list());
 }
 
 export function saveAgent(agent: AgentInput, apiKey?: string): Promise<SavedAgent> {
-  return request(() => window.codecai.agents.save(agent, apiKey));
+  return request(() => window.loom.agents.save(agent, apiKey));
 }
 
 export function deleteAgent(id: string): Promise<void> {
-  return request(() => window.codecai.agents.delete(id));
+  return request(() => window.loom.agents.delete(id));
 }

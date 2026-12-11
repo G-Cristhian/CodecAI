@@ -14,7 +14,7 @@ let keychain: ReturnType<typeof fakeKeychain>;
 const path = (id: string, file = "") => join(root, "agents", id, file);
 
 beforeEach(async () => {
-  root = await fs.mkdtemp(join(tmpdir(), "codecai-store-"));
+  root = await fs.mkdtemp(join(tmpdir(), "loom-store-"));
   keychain = fakeKeychain();
   store = new AgentFileStore(root, keychain);
   await store.initialize();
@@ -132,7 +132,7 @@ it("keeps a readable agent visible when its timestamp cannot be formatted", asyn
 
 it("abbreviates only a complete home-directory prefix using a temporary home", async () => {
   const home = join(root, "home");
-  const userData = join(home, ".config", "CodecAI");
+  const userData = join(home, ".config", "Loom");
   const atHome = new AgentFileStore(userData, keychain, home);
   await atHome.initialize();
   const saved = await atHome.save(draft());

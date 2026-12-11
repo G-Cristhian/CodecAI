@@ -27,7 +27,7 @@ it("uses secret-tool on Linux with the service and account, sending secrets only
   const { keychain, spawn, inputs, finish, onPath } = fixture();
   const secret = 'secret-"\\$()';
   const saving = keychain.set("ada", secret);
-  expect(spawn).toHaveBeenCalledWith("/tools/secret-tool", ["store", "--label", "CodecAI ada", "service", "codecai-agents", "account", "ada"], expect.objectContaining({ encoding: "utf8", timeout: 10_000, killSignal: "SIGKILL", maxBuffer: 64 * 1024 }), expect.any(Function));
+  expect(spawn).toHaveBeenCalledWith("/tools/secret-tool", ["store", "--label", "Loom ada", "service", "loom-agents", "account", "ada"], expect.objectContaining({ encoding: "utf8", timeout: 10_000, killSignal: "SIGKILL", maxBuffer: 64 * 1024 }), expect.any(Function));
   expect(inputs).toEqual([secret]);
   expect(JSON.stringify(spawn.mock.calls[0][1])).not.toContain(secret);
   expect(spawn.mock.calls[0][2].shell).toBeUndefined();
@@ -39,8 +39,8 @@ it("uses secret-tool on Linux with the service and account, sending secrets only
   const deleting = keychain.delete("ada");
   finish();
   await deleting;
-  expect(spawn.mock.calls[1][1]).toEqual(["lookup", "service", "codecai-agents", "account", "ada"]);
-  expect(spawn.mock.calls[2][1]).toEqual(["clear", "service", "codecai-agents", "account", "ada"]);
+  expect(spawn.mock.calls[1][1]).toEqual(["lookup", "service", "loom-agents", "account", "ada"]);
+  expect(spawn.mock.calls[2][1]).toEqual(["clear", "service", "loom-agents", "account", "ada"]);
   expect(await keychain.available()).toBe(true);
   expect(onPath).toHaveBeenCalledExactlyOnceWith("secret-tool");
 });
@@ -64,17 +64,17 @@ it("uses security's quoted interactive input and reads back the macOS key before
   const saving = keychain.set("ada", secret);
   expect(spawn.mock.calls[0][0]).toBe("/tools/security");
   expect(spawn.mock.calls[0][1]).toEqual(["-i"]);
-  expect(inputs[0]).toBe('add-generic-password -U -s codecai-agents -a "ada" -w "key\\"\\\\$(test)"\n');
+  expect(inputs[0]).toBe('add-generic-password -U -s loom-agents -a "ada" -w "key\\"\\\\$(test)"\n');
   expect(spawn.mock.calls[0][2].shell).toBeUndefined();
   finish();
   await vi.waitFor(() => expect(spawn).toHaveBeenCalledTimes(2));
-  expect(spawn.mock.calls[1][1]).toEqual(["find-generic-password", "-s", "codecai-agents", "-a", "ada", "-w"]);
+  expect(spawn.mock.calls[1][1]).toEqual(["find-generic-password", "-s", "loom-agents", "-a", "ada", "-w"]);
   finish(secret + "\n");
   await saving;
   const deleting = keychain.delete("ada");
   finish();
   await deleting;
-  expect(spawn.mock.calls[2][1]).toEqual(["delete-generic-password", "-s", "codecai-agents", "-a", "ada"]);
+  expect(spawn.mock.calls[2][1]).toEqual(["delete-generic-password", "-s", "loom-agents", "-a", "ada"]);
 });
 
 it.each(["missing", "different"])("rejects a successful macOS command when the read-back key is %s", async (kind) => {

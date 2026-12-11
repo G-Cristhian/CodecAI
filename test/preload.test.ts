@@ -7,18 +7,18 @@ import { promisify } from "node:util";
 import { fileURLToPath } from "node:url";
 import { expect, it, vi } from "vitest";
 import { AgentFileStore } from "../src/agent-files.js";
-import type { CodecaiBridge } from "../src/agents/bridge.js";
+import type { LoomBridge } from "../src/agents/bridge.js";
 import { agentInput, draft, fakeKeychain, files, ipcFixture } from "./agent-fixtures.js";
 
 it("runs a sandbox-compatible preload through the IPC handlers and a real file store", async () => {
-  const root = await fs.mkdtemp(join(tmpdir(), "codecai-preload-"));
+  const root = await fs.mkdtemp(join(tmpdir(), "loom-preload-"));
   try {
     const keychain = fakeKeychain();
     const store = new AgentFileStore(root, keychain);
     await store.initialize();
     const { invoke } = ipcFixture(store);
-    let bridge!: CodecaiBridge;
-    const exposeInMainWorld = vi.fn((name, value) => { expect(name).toBe("codecai"); bridge = value; });
+    let bridge!: LoomBridge;
+    const exposeInMainWorld = vi.fn((name, value) => { expect(name).toBe("loom"); bridge = value; });
     const require = vi.fn((name) => {
       // Electron's sandbox cannot load local files or Node builtins.
       expect(name).toBe("electron");

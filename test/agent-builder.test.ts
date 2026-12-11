@@ -178,7 +178,7 @@ it("supports native drag and drop to add, reorder, and remove skills", async () 
   expect(attachedNames()).toEqual([S.skills.names.testing, S.skills.names.review]);
   drag(S.skills.names.review, true, screen.getByRole("region", { name: S.skills.available }));
   expect(attachedNames()).toEqual([S.skills.names.testing]);
-  values.set("application/x-codecai-skill", "unrecognized");
+  values.set("application/x-loom-skill", "unrecognized");
   fireEvent.drop(attached, { dataTransfer });
   expect(attachedNames()).toEqual([S.skills.names.testing]);
 });

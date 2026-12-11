@@ -2,6 +2,6 @@ node_modules/
 dist/
 *.log
 # Planning documents stay outside this repo.
-codecai-private/
+loom-private/
 PLAN*.md
 *SPEC*.md

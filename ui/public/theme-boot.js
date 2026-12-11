@@ -3,7 +3,7 @@
   const root = document.documentElement;
   root.setAttribute("data-theme", "light");
   try {
-    const theme = localStorage.getItem("codecai-theme");
+    const theme = localStorage.getItem("loom-theme");
     if (theme === "dark") root.setAttribute("data-theme", "dark");
     else if (theme === "auto") root.removeAttribute("data-theme");
   } catch {

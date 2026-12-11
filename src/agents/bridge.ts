@@ -16,4 +16,4 @@ export interface AgentBridge {
   delete(id: string): Promise<AgentResult<void>>;
 }
 
-export interface CodecaiBridge { agents: AgentBridge }
+export interface LoomBridge { agents: AgentBridge }

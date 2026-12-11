@@ -17,7 +17,7 @@ export class KeychainError extends Error {
   }
 }
 
-const SERVICE = "codecai-agents";
+const SERVICE = "loom-agents";
 
 function onPath(command: string): string | undefined {
   for (const directory of (process.env.PATH ?? "").split(delimiter)) {
@@ -54,7 +54,7 @@ export function createSystemKeychain(options: {
     if (platform === "linux") {
       const attributes = ["service", SERVICE, "account", account];
       args = operation === "set"
-        ? ["store", "--label", `CodecAI ${account}`, ...attributes]
+        ? ["store", "--label", `Loom ${account}`, ...attributes]
         : [operation === "get" ? "lookup" : "clear", ...attributes];
       if (operation === "set") input = secret;
     } else if (operation === "set") {
