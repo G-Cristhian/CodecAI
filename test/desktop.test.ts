@@ -77,9 +77,10 @@ it("opens the local shell in an isolated window and handles desktop lifecycle", 
   f.app.emit("second-instance");
   await opening;
   const window = f.Window.instances[0];
-  expect(f.app.setName).toHaveBeenCalledWith("Loom");
+  expect(f.app.setName).toHaveBeenCalledWith(S.app.name);
   const manifest = JSON.parse(await fs.readFile(new URL("../package.json", import.meta.url), "utf8"));
   expect(manifest.productName).toBe("Loom");
+  expect(S.app.name).toBe(manifest.productName);
   expect(f.app.getPath).toHaveBeenCalledExactlyOnceWith("userData");
   expect(f.app.requestSingleInstanceLock.mock.invocationCallOrder[0]).toBeLessThan(f.app.whenReady.mock.invocationCallOrder[0]);
   expect(await fs.readdir(join(root, "Loom"))).toEqual(["agents", "projects"]);
@@ -87,7 +88,7 @@ it("opens the local shell in an isolated window and handles desktop lifecycle", 
   expect(f.ipcMain.handle.mock.calls.map(([name]) => name)).toEqual(["agents:list", "agents:save", "agents:delete"]);
   expect(f.ipcMain.handle.mock.invocationCallOrder[2]).toBeLessThan(f.loadFile.mock.invocationCallOrder[0]);
   expect(window.options).toEqual({
-    title: "Loom",
+    title: S.app.name,
     width: 1200,
     height: 820,
     minWidth: 720,
