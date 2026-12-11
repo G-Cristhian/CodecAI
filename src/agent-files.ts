@@ -34,11 +34,8 @@ export class AgentFileStore extends SafeDirectory {
   }
 
   async initialize(): Promise<void> {
-    for (const path of [this.root, this.agentsDirectory]) {
-      const info = await this.stat(path);
-      if (info && !info.isDirectory()) throw new StorageError("storage");
-      if (!info) await fs.mkdir(path, { recursive: true });
-    }
+    await this.ensureDirectory(this.root);
+    await this.ensureDirectory(this.agentsDirectory);
     await this.sweepTemp(this.agentsDirectory);
   }
 

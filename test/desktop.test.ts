@@ -83,10 +83,11 @@ it("opens the local shell in an isolated window and handles desktop lifecycle", 
   expect(S.app.name).toBe(manifest.productName);
   expect(f.app.getPath).toHaveBeenCalledExactlyOnceWith("userData");
   expect(f.app.requestSingleInstanceLock.mock.invocationCallOrder[0]).toBeLessThan(f.app.whenReady.mock.invocationCallOrder[0]);
-  expect(await fs.readdir(join(root, "Loom"))).toEqual(["agents", "projects"]);
+  expect(await fs.readdir(join(root, "Loom"))).toEqual(["agents", "projects", "teams"]);
   expect(await fs.readdir(join(root, "Loom", "projects"))).toEqual([]);
-  expect(f.ipcMain.handle.mock.calls.map(([name]) => name)).toEqual(["agents:list", "agents:save", "agents:delete", "projects:list", "projects:create"]);
-  expect(f.ipcMain.handle.mock.invocationCallOrder[4]).toBeLessThan(f.loadFile.mock.invocationCallOrder[0]);
+  expect(await fs.readdir(join(root, "Loom", "teams"))).toEqual([]);
+  expect(f.ipcMain.handle.mock.calls.map(([name]) => name)).toEqual(["agents:list", "agents:save", "agents:delete", "projects:list", "projects:create", "teams:list", "teams:create"]);
+  expect(f.ipcMain.handle.mock.invocationCallOrder[6]).toBeLessThan(f.loadFile.mock.invocationCallOrder[0]);
   expect(window.options).toEqual({
     title: S.app.name,
     width: 1200,

@@ -1,11 +1,6 @@
 import { StorageError } from "../storage-result.js";
-import { hasControlCharacters } from "../text-validation.js";
+import { hasControlCharacters, normalizeCreatedAt } from "../text-validation.js";
 import { isProjectType, projectFields, type NormalizedProject, type Project } from "./project.js";
-
-export function validProjectId(value: string): boolean {
-  return !/[^a-z0-9-]|--|^-|-$/.test(value) && value.length > 0
-    && value.replace(/-(?:[2-9]|[1-9][0-9]+)$/, "").length <= 64;
-}
 
 export function validDueDate(value: string): boolean {
   if (!value) return true;
@@ -37,8 +32,6 @@ export function normalizeProject(input: unknown): NormalizedProject {
 
 export function normalizeSavedProject(raw: unknown): Project {
   const { type, name, ...rest } = normalizeProject(raw);
-  const { createdAt } = raw as Record<string, unknown>;
-  if (typeof createdAt !== "string" || !Number.isFinite(Date.parse(createdAt))
-    || new Date(createdAt).toISOString() !== createdAt) throw new StorageError("invalid");
+  const createdAt = normalizeCreatedAt((raw as Record<string, unknown>).createdAt);
   return { type, name, createdAt, ...rest };
 }
